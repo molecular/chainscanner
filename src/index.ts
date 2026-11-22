@@ -6,6 +6,7 @@ import type { ScanStats } from './scanner.ts';
 import type { Config, Pattern, Row } from './types.ts';
 import { loadXpubs } from './xpubs.ts';
 
+export { loadConfig } from './config.ts';
 export { toCsv, writeCsv } from './csv.ts';
 export { patterns } from './patterns/index.ts';
 export type * from './types.ts';

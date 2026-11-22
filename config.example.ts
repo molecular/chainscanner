@@ -1,4 +1,6 @@
-// Copy this file to config.ts (which is not tracked by git) and adjust.
+// Copy this file to config.ts (which is not tracked by git) and adjust, or keep it
+// elsewhere and pass it with --config <path> (then fix the import path below).
+// Relative paths in here are relative to this file's directory.
 import type { Config } from './src/types.ts';
 
 const config: Config = {
