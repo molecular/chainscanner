@@ -3,6 +3,6 @@ node_modules
 out
 
 # Local settings and private wallet data
-config.ts
-xpubs.csv
-stuff
+/config.ts
+/xpubs.csv
+/stuff
