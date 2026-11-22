@@ -1,0 +1,22 @@
+{
+  "name": "chainscanner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Scans the BCH chain for transactions of a set of xpubs and pattern-matches them",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "scan": "node src/cli.ts",
+    "test": "node --test 'test/*.test.ts'",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bitauth/libauth": "^3.0.0",
+    "@electrum-cash/protocol": "^2.6.0",
+    "@electrum-cash/tcp-socket": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}
