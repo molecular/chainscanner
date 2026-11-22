@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Scans the BCH chain for transactions of a set of xpubs and pattern-matches them",
+  "engines": { "node": "^22.18.0 || >=23.6.0" },
   "exports": "./src/index.ts",
   "scripts": {
     "scan": "node src/cli.ts",
