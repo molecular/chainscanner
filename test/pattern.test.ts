@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { binToHex, encodeDataPush, encodeTransactionBCH, hashTransactionUiOrder, hexToBin } from '@bitauth/libauth';
 import type { TransactionBCH } from '@bitauth/libauth';
@@ -14,13 +14,10 @@ const WITHDRAWAL = '20207afa5d59164f568bb31840a0f528455e105410f39a8d8563b38622d0
 const OWNER = 'd42e6afeed45b52cf51a77123799ab479bc7cbc6';
 const CATEGORY = '7fa887fd4eac015478b95392c4984721fbe3060223c30b342d43cc06817f07f6';
 
-// The example transactions live in stuff/, which is not tracked by git; tests that need them are skipped without it.
-const files = [`${CREATION}.txn`, `${WITHDRAWAL}_pool_withdrawal.txn`].map((file) => new URL(`../stuff/${file}`, import.meta.url));
-const fixtures = files.every((file) => existsSync(file));
-const needsFixtures = { skip: fixtures ? false : 'example transactions in stuff/ are not present' };
-const [creationHex, withdrawalHex] = files.map((file) =>
-  fixtures ? (JSON.parse(readFileSync(file, 'utf8')) as { hex: string }).hex : '',
-) as [string, string];
+const load = (file: string) =>
+  (JSON.parse(readFileSync(new URL(`./fixtures/${file}`, import.meta.url), 'utf8')) as { hex: string }).hex;
+const creationHex = load(`${CREATION}_pool_creation.txn`);
+const withdrawalHex = load(`${WITHDRAWAL}_pool_withdrawal.txn`);
 
 const block = { height: 900000, timestamp: 1700000000 };
 const context = (hex: string, txid: string, parents = new Map<string, TransactionBCH>()) =>
@@ -63,12 +60,12 @@ function trade(from: { txid: string; vout: number }, sats: bigint, tokens: bigin
   };
 }
 
-test('fixtures decode to the txids in their filenames', needsFixtures, () => {
+test('fixtures decode to the txids in their filenames', () => {
   assert.equal(binToHex(hashTransactionUiOrder(hexToBin(creationHex))), CREATION);
   assert.equal(binToHex(hashTransactionUiOrder(hexToBin(withdrawalHex))), WITHDRAWAL);
 });
 
-test('pool creation: one row per pool', needsFixtures, async () => {
+test('pool creation: one row per pool', async () => {
   const { chain, warnings } = fakeChain();
   const rows = await cauldronPoolCreations.match(context(creationHex, CREATION), chain);
   assert.deepEqual(
@@ -94,7 +91,7 @@ test('pool creation: one row per pool', needsFixtures, async () => {
   assert.deepEqual(await cauldronPoolWithdrawals.match(context(creationHex, CREATION), chain), []);
 });
 
-test('pool creation: marker must be exactly SUMMON, inside an OP_RETURN', needsFixtures, async () => {
+test('pool creation: marker must be exactly SUMMON, inside an OP_RETURN', async () => {
   const { chain } = fakeChain();
   const tx = decodeTx(creationHex);
   const isOpReturn = (bytecode: Uint8Array) => bytecode[0] === 0x6a;
@@ -116,7 +113,7 @@ test('pool creation: marker must be exactly SUMMON, inside an OP_RETURN', needsF
   assert.deepEqual(await cauldronPoolCreations.match(context(elsewhereHex, 'ee'.repeat(32)), chain), []);
 });
 
-test('pool withdrawal: traced back through trades to its creation', needsFixtures, async () => {
+test('pool withdrawal: traced back through trades to its creation', async () => {
   // The fixture spends output 0 of this transaction; stand in two trades between it and the creation.
   const lastTrade = '4a2c3b017d10897cd8a899435eecea2d224203dad829f9d77f7423a2cb9d97ca';
   const firstTrade = 'aa'.repeat(32);
@@ -153,7 +150,7 @@ test('pool withdrawal: traced back through trades to its creation', needsFixture
   assert.deepEqual(await cauldronPoolCreations.match(ctx, chain), []);
 });
 
-test('pool withdrawal: a trail that does not end in a creation is reported, not guessed', needsFixtures, async () => {
+test('pool withdrawal: a trail that does not end in a creation is reported, not guessed', async () => {
   const lastTrade = '4a2c3b017d10897cd8a899435eecea2d224203dad829f9d77f7423a2cb9d97ca';
   const unrelated = 'bb'.repeat(32);
   const funding: TransactionBCH = { ...trade({ txid: 'cc'.repeat(32), vout: 0 }, 1n, 1n) };
