@@ -10,6 +10,8 @@ Patterns so far:
 |---|---|
 | `pool-creations.csv` | liquidity pool created on Cauldron or Guanaco |
 | `pool-withdrawals.csv` | liquidity pool withdrawn, with a reference to its creation |
+| `paryon-loan-creations.csv` | ParyonUSD loan taken out |
+| `paryon-loan-changes.csv` | ParyonUSD loan changed by its owner: repaid in part or in full, collateral added or taken out |
 
 Exchanges whose contracts have the same structure share a pattern and a CSV file; the
 `dex` column tells them apart.
@@ -77,6 +79,16 @@ point at `chainscanner/src/types.ts`.
 - In `pool-withdrawals.csv`, `creation_txid` + `creation_vout` match `txid` +
   `pool_vout` in `pool-creations.csv`. They are empty if the pool could not be
   traced back to a creation (a warning is printed).
+
+- In `paryon-loan-changes.csv`, `loan_id` matches `loan_id` in `paryon-loan-creations.csv`.
+  A row with `closed` = `true` is the full repayment; `collateral_before_bch` is what came
+  back. `previous_event` is what happened to the loan in the transaction before this one:
+  `borrow`, `manage` (an earlier row of this file) or `changeInterest` are harmless.
+  Anything else (`payInterest`, `redeem`, ...) means others changed the loan in between;
+  those changes are not in any file yet and a warning is printed.
+- Changes to a loan that do not involve the wallet (interest taken from the collateral,
+  redemptions, liquidation) are not found by the scan. A liquidated loan simply never
+  gets a closing row.
 
 ## Development
 

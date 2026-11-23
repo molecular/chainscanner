@@ -1,0 +1,81 @@
+import { binToHex } from '@bitauth/libauth';
+import type { Output } from '@bitauth/libauth';
+
+/**
+ * ParyonUSD (PUSD), a BCH-backed stablecoin. Reference: the CashScript sources in the
+ * npm package `@paryonusd/contracts`.
+ *
+ * A loan is an output holding the BCH collateral and a mutable NFT of the PUSD token
+ * category whose commitment is the loan state. The output right after it (the
+ * "sidecar") holds an NFT whose category is unique to the loan; the borrower holds
+ * the minting NFT of that category as the key to the loan. That category is used as
+ * the loan's id here.
+ *
+ * A loan is spent together with its sidecar and, right after those two, a "function"
+ * NFT of the PUSD category with a one-byte commitment that says what is being done.
+ * The contracts make sure that mutable and minting NFTs of the PUSD category only
+ * ever sit on protocol outputs, so the category and capability are enough to
+ * recognise them; no contract addresses are needed.
+ */
+export const PUSD_CATEGORY = '6c47906ae20adfb3400baf6242802e5c03761f4e90574894d371ca2e8b2c7746';
+
+/** Loan functions by the commitment byte of their NFT. */
+export const LOAN_FUNCTIONS: Readonly<Record<number, string>> = {
+  0x01: 'liquidate',
+  0x02: 'manage',
+  0x03: 'redeem',
+  0x04: 'startRedemption',
+  0x05: 'swapInRedemption',
+  0x06: 'swapOutRedemption',
+  0x07: 'payInterest',
+  0x08: 'changeInterest',
+};
+
+type TokenOutput = Pick<Output, 'token'>;
+
+const isPusd = (output: TokenOutput | undefined) =>
+  output?.token !== undefined && binToHex(output.token.category) === PUSD_CATEGORY;
+
+/**
+ * Loan state (27 bytes): 0x01, borrowed amount (6, little-endian), amount being
+ * redeemed (6), status (1), last period interest was paid (4), current and next
+ * interest rate (2 + 2), interest manager settings (5).
+ */
+const LOAN_STATE_LENGTH = 27;
+
+/** The debt of a loan output in PUSD base units, or undefined if the output is not a loan. */
+export function loanDebt(output: TokenOutput | undefined): bigint | undefined {
+  const nft = isPusd(output) ? output!.token!.nft : undefined;
+  if (nft?.capability !== 'mutable') return undefined;
+  if (nft.commitment.length !== LOAN_STATE_LENGTH || nft.commitment[0] !== 0x01) return undefined;
+  return nft.commitment.subarray(1, 7).reduceRight((value, byte) => (value << 8n) | BigInt(byte), 0n);
+}
+
+/** The loan id (hex) if `output` is the sidecar of a loan. */
+export function sidecarLoanId(output: TokenOutput | undefined): string | undefined {
+  const token = output?.token;
+  const isSidecar =
+    token?.nft?.capability === 'none' && token.nft.commitment.length === 1 && token.nft.commitment[0] === 0x01 && !isPusd(output);
+  return isSidecar ? binToHex(token!.category) : undefined;
+}
+
+/** The function byte if `output` is a loan function NFT. */
+export function loanFunction(output: TokenOutput | undefined): number | undefined {
+  const nft = isPusd(output) ? output!.token!.nft : undefined;
+  return nft?.capability === 'none' && nft.commitment.length === 1 ? nft.commitment[0] : undefined;
+}
+
+/** True for the Borrowing contract's output, which holds the PUSD supply under a minting NFT. */
+export const isBorrowingContract = (output: TokenOutput | undefined): boolean =>
+  isPusd(output) && output!.token!.nft?.capability === 'minting';
+
+/**
+ * What a transaction did to the loan it holds at output `vout`: `borrow` if it
+ * created the loan, otherwise the name of the loan function it ran.
+ */
+export function loanEvent(outputs: readonly TokenOutput[], vout: number): string | undefined {
+  if (loanDebt(outputs[vout]) === undefined) return undefined;
+  const code = loanFunction(outputs[vout + 2]);
+  if (code !== undefined) return LOAN_FUNCTIONS[code] ?? `function-0x${code.toString(16).padStart(2, '0')}`;
+  return isBorrowingContract(outputs[0]) ? 'borrow' : undefined;
+}
