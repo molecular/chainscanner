@@ -3,15 +3,11 @@ import type { Pattern } from '../types.ts';
 import { poolCreations } from './pool-creations.ts';
 import { poolWithdrawals } from './pool-withdrawals.ts';
 
-export const cauldronPoolCreations = poolCreations(cauldron);
-export const cauldronPoolWithdrawals = poolWithdrawals(cauldron);
-export const guanacoPoolCreations = poolCreations(guanaco);
-export const guanacoPoolWithdrawals = poolWithdrawals(guanaco);
+/** Exchanges whose pools share the Cauldron contract structure; they are one pattern. */
+const dexes = [cauldron, guanaco];
+
+export const poolCreationsPattern = poolCreations(dexes);
+export const poolWithdrawalsPattern = poolWithdrawals(dexes);
 
 /** Every transaction is run through each of these. */
-export const patterns: readonly Pattern[] = [
-  cauldronPoolCreations,
-  cauldronPoolWithdrawals,
-  guanacoPoolCreations,
-  guanacoPoolWithdrawals,
-];
+export const patterns: readonly Pattern[] = [poolCreationsPattern, poolWithdrawalsPattern];

@@ -50,15 +50,16 @@ async function findCreation(
 }
 
 /**
- * Pool withdrawal: an input spends a pool through the owner branch of the contract
- * (signature + public key), which always takes the whole pool. One row per withdrawn
- * pool; `creation_txid`/`creation_vout` match `txid`/`pool_vout` in the exchange's
- * pool-creations CSV.
+ * Pool withdrawal on one of the given exchanges: an input spends a pool through the
+ * owner branch of the contract (signature + public key), which always takes the whole
+ * pool. One row per withdrawn pool; `creation_txid`/`creation_vout` match
+ * `txid`/`pool_vout` in pool-creations.csv.
  */
-export function poolWithdrawals(contract: PoolContract): Pattern {
+export function poolWithdrawals(contracts: readonly PoolContract[]): Pattern {
   return {
-    name: `${contract.name}-pool-withdrawals`,
+    name: 'pool-withdrawals',
     columns: [
+      'dex',
       'txid',
       'height',
       'timestamp',
@@ -76,16 +77,18 @@ export function poolWithdrawals(contract: PoolContract): Pattern {
       'pools_in_tx',
     ],
     async match(ctx, chain) {
-      const withdrawals = ctx.inputs.flatMap((input) => {
-        const spend = parsePoolSpend(contract, ctx.tx.inputs[input.index]!.unlockingBytecode);
-        if (spend?.kind !== 'withdrawal' || !input.prevout) return [];
-        // The revealed script must be the one the spent output is locked to.
-        const expected = binToHex(poolLockingBytecode(spend.script));
-        if (binToHex(input.prevout.lockingBytecode) !== expected) return [];
-        return [{ input, prevout: input.prevout, spend }];
-      });
+      const withdrawals = ctx.inputs.flatMap((input) =>
+        contracts.flatMap((contract) => {
+          const spend = parsePoolSpend(contract, ctx.tx.inputs[input.index]!.unlockingBytecode);
+          if (spend?.kind !== 'withdrawal' || !input.prevout) return [];
+          // The revealed script must be the one the spent output is locked to.
+          const expected = binToHex(poolLockingBytecode(spend.script));
+          if (binToHex(input.prevout.lockingBytecode) !== expected) return [];
+          return [{ contract, input, prevout: input.prevout, spend }];
+        }),
+      );
       const rows = [];
-      for (const { input, prevout, spend } of withdrawals) {
+      for (const { contract, input, prevout, spend } of withdrawals) {
         const poolAddress = cashAddress(prevout.lockingBytecode);
         // Where an output came from follows from its txid alone, so a trail that was
         // followed to a creation once is stored and never walked again.
@@ -97,6 +100,7 @@ export function poolWithdrawals(contract: PoolContract): Pattern {
         });
         const origin: PoolOrigin = stored ?? walked ?? { trades: 0 };
         rows.push({
+          dex: contract.name,
           txid: ctx.txid,
           height: ctx.height,
           timestamp: isoTime(ctx.timestamp),
