@@ -16,6 +16,7 @@ Patterns so far:
 | `paryon-redemptions.csv` | ParyonUSD redemption of someone else's loan: started (PUSD locked), finished (BCH paid out) |
 | `paryon-staking.csv` | ParyonUSD stability pool: PUSD staked, yield claimed, PUSD unstaked |
 | `anyhedge.csv` | AnyHedge contract (v0.11, v0.12) funded by or settled to a scanned wallet |
+| `tapswap.csv` | TapSwap offer created, cancelled or taken |
 | `bch-transfers.csv` | wallet whose BCH balance changed in a plain transfer |
 | `token-transfers.csv` | wallet and token in a plain CashToken transfer |
 | `token-genesis.csv` | token category created by a scanned wallet |
@@ -148,6 +149,15 @@ point at `chainscanner/src/types.ts`.
   wallet paid a service that funds the contract on its behalf, that payment is a plain
   transfer and there is no funding row. Contracts older than v0.11 are not recognised;
   their payouts show up as plain receives.
+
+- `tapswap.csv` covers TapSwap offers (announced with an `MPSW` OP_RETURN): the maker
+  locks BCH or tokens in a contract and anyone can take them by paying the maker's price
+  plus a marketplace fee. `event` is `create`, `cancel` or `take`; `role` is the side of
+  the scanned wallets (`maker`, `taker`). Only `take` changes ownership: the taker gets
+  `offered_*` and pays `wanted_*` to the maker plus `platform_fee_bch` to the
+  marketplace. `offer_txid` is the transaction that created the offer. `bch_delta` is the
+  wallets' balance change in the transaction. One contract (id `3d400caf`) is known;
+  an announcement of another is reported as a warning.
 
 ## Development
 
