@@ -10,13 +10,23 @@ Patterns so far:
 |---|---|
 | `pool-creations.csv` | liquidity pool created on Cauldron or Guanaco |
 | `pool-withdrawals.csv` | liquidity pool withdrawn, with a reference to its creation |
+| `swaps.csv` | token whose balance changed in a swap against Cauldron or Guanaco pools |
 | `paryon-loan-creations.csv` | ParyonUSD loan taken out |
 | `paryon-loan-changes.csv` | change to a ParyonUSD loan, by its owner or by others, from creation to close |
-| `paryon-redemptions.csv` | ParyonUSD redemption finished: PUSD redeemed against someone else's loan for BCH |
+| `paryon-redemptions.csv` | ParyonUSD redemption of someone else's loan: started (PUSD locked), finished (BCH paid out) |
 | `paryon-staking.csv` | ParyonUSD stability pool: PUSD staked, yield claimed, PUSD unstaked |
+| `bch-transfers.csv` | wallet whose BCH balance changed in a plain transfer |
+| `token-transfers.csv` | wallet and token in a plain CashToken transfer |
+| `unaccounted.csv` | transaction that none of the above accounts for |
 
 Exchanges whose contracts have the same structure share a pattern and a CSV file; the
 `dex` column tells them apart.
+
+Every transaction of the scanned wallets ends up in at least one file. The specific
+patterns come first. A transaction none of them recognises is reported as a plain
+transfer if it is one: either paid for entirely by scanned wallets, with no tokens
+created or destroyed, or not paid for by them at all. Everything else is listed in
+`unaccounted.csv` with the reason.
 
 ## Requirements
 
@@ -98,11 +108,10 @@ point at `chainscanner/src/types.ts`.
   the owner's next `manage`, so they show up once the owner has touched the loan again.
   A liquidated loan is never touched again: it gets no rows after its last `manage`.
 
-- In `paryon-redemptions.csv`, `txid` is the transaction that paid out the BCH and
-  `start_txid` the earlier one in which the wallet gave the PUSD. `token_amount` =
-  `redeemed_token_amount` + `returned_token_amount`; a cancelled redemption returns
-  everything. A redemption that has been started but not finished has no row yet.
-
+- `paryon-redemptions.csv` has two rows per redemption: `start` (the wallet locks
+  `token_amount` PUSD) and `finish` (the wallet is paid `bch`), linked by `start_txid`.
+  On the `finish` row, `token_amount` = `redeemed_token_amount` +
+  `returned_token_amount`; a cancelled redemption returns everything.
 - `paryon-staking.csv` follows each stake through its receipt NFTs: `previous_txid` is the
   row the spent receipt came from. `event` is `stake` (the wallet pays `staked_after`
   PUSD), `claim` (the wallet is paid `bch` for a past epoch) or `unstake` (the wallet gets
@@ -110,6 +119,17 @@ point at `chainscanner/src/types.ts`.
   for liquidations, a `claim` lowers the stake (`staked_after` < `staked_before`) and an
   `unstake` returns less than `staked_before`; the BCH bought with it is part of `bch`.
   `bch` is the earnings alone, not the output they arrive in, which can include change.
+
+- `swaps.csv`: `token_amount` is the change of the wallet's balance of that token.
+  `bch_delta` (the wallet's BCH balance change, fee included), `tx_fee_bch`, `pools` and
+  `tokens_in_tx` describe the whole transaction and repeat on each of its rows. A swap
+  that only moves BCH through pools has one row without token.
+- `bch-transfers.csv` / `token-transfers.csv`: one row per wallet (and token). `bch_delta`
+  includes the fee; `tx_fee_bch` is set on the rows of wallets that paid for the
+  transaction. A token transfer also has a BCH row for the BCH that travels with the
+  tokens. `internal` is `true` when nothing went to anyone else (between own addresses
+  or scanned wallets); then both sides have a row. `counterparty_addresses` lists up to
+  10 addresses of the other side.
 
 ## Development
 
@@ -120,5 +140,5 @@ npm run typecheck   # tsc --noEmit
 
 To add a pattern, create a module in `src/patterns/` that exports a `Pattern` (see
 `src/types.ts`) and add it to the list in `src/patterns/index.ts`. It gets its own CSV
-file automatically. When dependencies change, run `npm install` and commit the updated
+file automatically, and the transactions it matches leave `unaccounted.csv`. When dependencies change, run `npm install` and commit the updated
 `package-lock.json`.

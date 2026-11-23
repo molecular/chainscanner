@@ -99,6 +99,17 @@ export interface ChainAccess {
 export interface Pattern {
   /** Also the name of the CSV file. */
   name: string;
+  /**
+   * Patterns of a tier only see transactions for which no pattern of a lower tier
+   * returned a row. 0 (the default): specific patterns. 1: generic ones such as plain
+   * transfers. 2: the list of what is left.
+   */
+  tier?: number;
+  /**
+   * Drop rows whose `txid` ends up in a row of any other pattern. For the list of
+   * what is left: some patterns report a transaction only later, from another one.
+   */
+  onlyUnclaimed?: boolean;
   columns: readonly string[];
   /** Rows to emit for this transaction; empty when it does not match. */
   match(ctx: TxContext, chain: ChainAccess): Row[] | Promise<Row[]>;

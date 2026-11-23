@@ -305,6 +305,7 @@ test('redemption finished: PUSD burned, BCH paid out, linked to its start', asyn
   assert.deepEqual(rest, {
     txid: 'f3'.repeat(32),
     wallet_name: 'w',
+    event: 'finish',
     loan_id: LOAN_ID,
     token_category: PUSD_CATEGORY,
     token_amount: 125000n,
@@ -317,6 +318,41 @@ test('redemption finished: PUSD burned, BCH paid out, linked to its start', asyn
   assert.deepEqual(warnings, []);
   // The redeemer does not own the loan: no loan rows.
   assert.deepEqual(await paryonLoanChanges.match(ctx, chain), []);
+});
+
+test('redemption started: the PUSD locked, if the payout address is the wallet\'s', async () => {
+  const parents = {
+    ['e0'.repeat(32)]: spend([], [price()]),
+    ['e5'.repeat(32)]: spend([], [out(1n), loan(609997000n, 125000n), sidecar()]),
+    ['e4'.repeat(32)]: spend([], [fn('04')]),
+    ['e6'.repeat(32)]: spend([], [pusd(564590n)]),
+  };
+  const started: TransactionBCH = {
+    ...startTx,
+    inputs: spend(
+      [
+        ['e0'.repeat(32), 0],
+        ['e5'.repeat(32), 1],
+        ['e5'.repeat(32), 2],
+        ['e4'.repeat(32), 0],
+        ['e6'.repeat(32), 0],
+      ],
+      [],
+    ).inputs,
+  };
+  const { chain, warnings } = fakeChain({});
+  const rows = await paryonRedemptions.match(buildContext(START_TX, started, block, new Map(Object.entries(parents)), owners), chain);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(Object.keys(rows[0]!), [...paryonRedemptions.columns]);
+  assert.deepEqual(
+    [rows[0]!.event, rows[0]!.loan_id, rows[0]!.token_amount, rows[0]!.bch, rows[0]!.start_txid],
+    ['start', LOAN_ID, 125000n, null, START_TX],
+  );
+  // The same transaction with a payout address of someone else is not the wallet's redemption.
+  const foreign = { ...started, outputs: started.outputs.map((o, i) => (i === 6 ? nft(REDEEMER, 'none', `${'22'.repeat(20)}f26c0000`) : o)) };
+  const noWalletInputs = new Map(Object.entries({ ...parents, ['e6'.repeat(32)]: spend([], [pusd(564590n, contract)]) }));
+  assert.deepEqual(await paryonRedemptions.match(buildContext(START_TX, foreign, block, noWalletInputs, owners), chain), []);
+  assert.deepEqual(warnings, []);
 });
 
 test('redemption: partly redeemed after a swap to another loan, the rest comes back', async () => {

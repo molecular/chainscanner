@@ -3,6 +3,7 @@ import { connect } from './electrum.ts';
 import { patterns as allPatterns } from './patterns/index.ts';
 import { createBlockTimes, createTxSource, emptyStats, scanTransactions } from './scanner.ts';
 import type { ScanStats } from './scanner.ts';
+import { dropClaimed, groupTiers, matchTiers } from './tiers.ts';
 import type { ChainAccess, Config, Pattern, Row } from './types.ts';
 import { loadXpubs } from './xpubs.ts';
 
@@ -27,6 +28,7 @@ export async function scan(
   const entries = await loadXpubs(config.xpubsFile);
   const cache = await Cache.open(config.cacheDir);
   const rows = new Map<string, Row[]>(patterns.map((pattern) => [pattern.name, []]));
+  const tiers = groupTiers(patterns);
   const stats = emptyStats();
   const log = options.log ?? (() => {});
   const electrum = await connect(config.server);
@@ -52,10 +54,11 @@ export async function scan(
     };
     const scanOptions = { gapLimit: config.gapLimit, concurrency: config.concurrency, log };
     for await (const ctx of scanTransactions(entries, electrum, blockTime, source, scanOptions, stats)) {
-      for (const pattern of patterns) rows.get(pattern.name)!.push(...(await pattern.match(ctx, chain)));
+      await matchTiers(tiers, ctx, chain, rows);
     }
   } finally {
     await electrum.disconnect();
   }
+  dropClaimed(patterns, rows);
   return { rows, stats };
 }

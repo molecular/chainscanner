@@ -28,18 +28,21 @@ async function findStart(txid: string, vout: number, chain: ChainAccess): Promis
 }
 
 /**
- * ParyonUSD redemption finished for a wallet that redeemed PUSD against someone else's
- * loan: the PUSD locked when the redemption was started is burned and the wallet is
- * paid BCH from the loan's collateral. One row per redemption, from the finishing
- * transaction; `start_txid` is the transaction in which the wallet gave the PUSD.
+ * ParyonUSD redemptions by a wallet that redeems PUSD against someone else's loan, in
+ * two rows:
+ *  - `start`: the wallet locks `token_amount` PUSD in a redemption against the loan.
+ *  - `finish`: about two hours later the locked PUSD is burned and the wallet is paid
+ *    `bch` from the loan's collateral. `start_txid` is the row that started it.
+ *
+ * The contracts fix the layout of the starting transaction: inputs 1 loan, 2 loan
+ * sidecar, 3 startRedemption function; outputs 5 redemption, 6 redemption state (with
+ * the redeemer's public key hash), 7 the locked PUSD.
  *
  * The contracts fix the layout of the finishing transaction: inputs 0 loan, 1 loan
  * sidecar, 2 redeem function, 3 redemption, 4 redemption state, 5 the locked PUSD;
  * outputs 3 the burned PUSD, 4 the payout, 5 PUSD given back if not all was redeemed.
  * A redemption that was still pending when a new period began is cancelled instead:
  * nothing is burned and all of the PUSD comes back.
- *
- * A redemption that was started but not finished yet has no row.
  */
 export const paryonRedemptions: Pattern = {
   name: 'paryon-redemptions',
@@ -48,6 +51,7 @@ export const paryonRedemptions: Pattern = {
     'height',
     'timestamp',
     'wallet_name',
+    'event',
     'loan_id',
     'token_category',
     'token_amount',
@@ -59,6 +63,39 @@ export const paryonRedemptions: Pattern = {
     'tx_fee_bch',
   ],
   async match(ctx, chain) {
+    if (loanDebt(ctx.inputs[1]?.prevout) !== undefined && loanFunction(ctx.inputs[3]?.prevout) === START_REDEMPTION) {
+      const loanId = sidecarLoanId(ctx.inputs[2]?.prevout);
+      const stateNft = ctx.outputs[6]?.token?.nft;
+      const lockedToken = ctx.outputs[7]?.token;
+      if (loanId === undefined || stateNft?.commitment.length !== REDEMPTION_STATE_LENGTH || !lockedToken) {
+        chain.warn(`${ctx.txid} starts a Paryon redemption but not in the expected layout; left out`);
+        return [];
+      }
+      // The payout will go to this public key hash; it is the wallet's redemption if the wallet owns that address.
+      const payoutBytecode = `76a914${binToHex(stateNft.commitment.subarray(0, 20))}88ac`;
+      const own = [...ctx.inputs.map((input) => input.prevout), ...ctx.outputs].some(
+        (output) => output?.owner && binToHex(output.lockingBytecode) === payoutBytecode,
+      );
+      if (!own) return [];
+      return [
+        {
+          txid: ctx.txid,
+          height: ctx.height,
+          timestamp: isoTime(ctx.timestamp),
+          wallet_name: ctx.wallets.join('+'),
+          event: 'start',
+          loan_id: loanId,
+          token_category: binToHex(lockedToken.category),
+          token_amount: lockedToken.amount,
+          redeemed_token_amount: null,
+          returned_token_amount: null,
+          bch: null,
+          start_txid: ctx.txid,
+          swaps: null,
+          tx_fee_bch: bch(ctx.fee),
+        },
+      ];
+    }
     const [loan, sidecar, fn, redemption, state, locked] = ctx.inputs;
     if (loanDebt(loan?.prevout) === undefined || loanFunction(fn?.prevout) !== REDEEM) return [];
     const loanId = sidecarLoanId(sidecar?.prevout);
@@ -79,6 +116,7 @@ export const paryonRedemptions: Pattern = {
         height: ctx.height,
         timestamp: isoTime(ctx.timestamp),
         wallet_name: ctx.wallets.join('+'),
+        event: 'finish',
         loan_id: loanId,
         token_category: binToHex(lockedToken.category),
         token_amount: lockedToken.amount,
