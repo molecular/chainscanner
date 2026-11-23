@@ -1,4 +1,4 @@
-import { binToHex } from '@bitauth/libauth';
+import { binToHex, decodeAuthenticationInstructions } from '@bitauth/libauth';
 import { cashAddress } from '../derive.ts';
 import { cauldron, guanaco, parsePoolSpend } from '../pools.ts';
 import type { Pattern, Row, TxContext, TxOutput } from '../types.ts';
@@ -36,8 +36,22 @@ function walletChanges(ctx: TxContext): WalletChange[] {
   return [...changes.values()].sort((a, b) => a.wallet.localeCompare(b.wallet));
 }
 
-/** Token totals of a transaction's inputs minus outputs, by category; all zero unless tokens are created or destroyed. */
+/**
+ * Token categories created by the transaction. A category is the txid of an output
+ * with index 0 that the creating transaction spends, so a category among the outputs
+ * that matches such an input is new.
+ */
+export function createdCategories(ctx: TxContext): Set<string> {
+  const candidates = new Set(ctx.inputs.filter((input) => input.outpointIndex === 0).map((input) => input.outpointTxid));
+  return new Set(ctx.outputs.flatMap((output) => (output.token ? [binToHex(output.token.category)] : [])).filter((c) => candidates.has(c)));
+}
+
+/**
+ * True if existing tokens are created or destroyed: more or fewer come out of the
+ * transaction than went in, leaving aside categories that are new in it.
+ */
 function tokenImbalance(ctx: TxContext): boolean {
+  const created = createdCategories(ctx);
   const totals = new Map<string, { amount: bigint; nfts: number }>();
   const apply = (output: TxOutput | undefined, sign: 1 | -1) => {
     if (!output?.token) return;
@@ -50,13 +64,14 @@ function tokenImbalance(ctx: TxContext): boolean {
   for (const input of ctx.inputs) apply(input.prevout, -1);
   // Tokens sent to an OP_RETURN output are destroyed, so they do not count as an output.
   for (const output of ctx.outputs) if (output.lockingBytecode[0] !== 0x6a) apply(output, 1);
-  return [...totals.values()].some((total) => total.amount !== 0n || total.nfts !== 0);
+  return [...totals].some(([category, total]) => !created.has(category) && (total.amount !== 0n || total.nfts !== 0));
 }
 
 /**
  * Why a transaction is not a plain transfer, or undefined if it is one. A plain
- * transfer is either paid for entirely by scanned wallets, with no tokens created or
- * destroyed, or not paid for by them at all (they only receive).
+ * transfer is either paid for entirely by scanned wallets, with no existing tokens
+ * created or destroyed, or not paid for by them at all (they only receive). Creating
+ * a new token category is fine; token-genesis reports it.
  */
 export function notPlain(ctx: TxContext): string | undefined {
   const own = ctx.inputs.filter((input) => input.prevout?.owner).length;
@@ -163,9 +178,12 @@ export const tokenTransfers: Pattern = {
     'counterparty_addresses',
   ],
   match(ctx) {
+    // Tokens the wallets created themselves were not received from anyone; token-genesis has them.
+    const paidByWallets = ctx.inputs.some((input) => input.prevout?.owner);
+    const created = paidByWallets ? createdCategories(ctx) : new Set<string>();
     return plainTransfer(ctx).flatMap(({ change, base }) =>
       [...change.tokens]
-        .filter(([, token]) => token.amount !== 0n || token.nfts !== 0)
+        .filter(([category, token]) => !created.has(category) && (token.amount !== 0n || token.nfts !== 0))
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([category, token]) =>
           inOrder(this.columns, {
@@ -177,6 +195,70 @@ export const tokenTransfers: Pattern = {
           }),
         ),
     );
+  },
+};
+
+const BCMR = '42434d52';
+
+/** The first URI of a Bitcoin Cash Metadata Registry announcement (`OP_RETURN "BCMR" <hash> <uri>...`), if any. */
+function bcmrUri(ctx: TxContext): string | null {
+  for (const output of ctx.outputs) {
+    if (output.lockingBytecode[0] !== 0x6a) continue;
+    const pushes = decodeAuthenticationInstructions(output.lockingBytecode.subarray(1)).map((instruction) =>
+      'data' in instruction ? instruction.data : new Uint8Array(),
+    );
+    if (pushes.length >= 3 && binToHex(pushes[0]!) === BCMR) return new TextDecoder().decode(pushes[2]!);
+  }
+  return null;
+}
+
+/**
+ * Token category created by scanned wallets (a genesis transaction, paid for
+ * entirely by them). One row per new category: `token_amount` and `nft_count` are
+ * what was created, the `wallet_` columns what of it the scanned wallets hold
+ * afterwards, `other_addresses` where the rest went. `bcmr_uri` is the metadata
+ * location if the transaction announces one.
+ *
+ * The BCH side of the transaction is in bch-transfers, and other tokens it moves are
+ * in token-transfers.
+ */
+export const tokenGenesis: Pattern = {
+  name: 'token-genesis',
+  tier: 1,
+  columns: [
+    'txid',
+    'height',
+    'timestamp',
+    'wallet_name',
+    'token_category',
+    'token_amount',
+    'nft_count',
+    'wallet_token_amount',
+    'wallet_nft_count',
+    'other_addresses',
+    'bcmr_uri',
+  ],
+  match(ctx) {
+    if (notPlain(ctx) !== undefined || !ctx.inputs.some((input) => input.prevout?.owner)) return [];
+    return [...createdCategories(ctx)].sort().map((category) => {
+      const outputs = ctx.outputs.filter((output) => output.token && binToHex(output.token.category) === category);
+      const own = outputs.filter((output) => output.owner);
+      const sum = (list: TxOutput[]) => list.reduce((total, output) => total + output.token!.amount, 0n);
+      const nfts = (list: TxOutput[]) => list.filter((output) => output.token!.nft).length;
+      return {
+        txid: ctx.txid,
+        height: ctx.height,
+        timestamp: isoTime(ctx.timestamp),
+        wallet_name: ctx.wallets.join('+'),
+        token_category: category,
+        token_amount: sum(outputs),
+        nft_count: nfts(outputs),
+        wallet_token_amount: sum(own),
+        wallet_nft_count: nfts(own),
+        other_addresses: addresses(outputs),
+        bcmr_uri: bcmrUri(ctx),
+      };
+    });
   },
 };
 

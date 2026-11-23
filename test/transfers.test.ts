@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { encodeDataPush, hexToBin } from '@bitauth/libauth';
 import type { Output, TransactionBCH } from '@bitauth/libauth';
 import { buildContext } from '../src/context.ts';
-import { bchTransfers, poolSwaps, tokenTransfers, unaccounted } from '../src/patterns/index.ts';
+import { bchTransfers, poolSwaps, tokenGenesis, tokenTransfers, unaccounted } from '../src/patterns/index.ts';
 import { cauldron, poolLockingBytecode } from '../src/pools.ts';
 import { dropClaimed, groupTiers, matchTiers } from '../src/tiers.ts';
 import type { ChainAccess, Owner, Pattern, Row } from '../src/types.ts';
@@ -96,10 +96,12 @@ test('an NFT received counts as one NFT', async () => {
 test('not a plain transfer: inputs of others next to the wallet, or tokens created or burned', async () => {
   const mixed = context([out(100000n, A), out(100000n, OTHER)], [out(150000n, A)]);
   const burned = context([out(1000n, A, 500n), out(5000n, A)], [out(0n, hexToBin('6a'), 500n), out(5000n, A)]);
+  // More of an existing category comes out than went in (as a minting NFT allows).
   const minted = context([out(5000n, A)], [out(1000n, A, 500n)]);
   for (const ctx of [mixed, burned, minted]) {
     assert.deepEqual(await bchTransfers.match(ctx, chain), []);
     assert.deepEqual(await tokenTransfers.match(ctx, chain), []);
+    assert.deepEqual(await tokenGenesis.match(ctx, chain), []);
   }
   const reasons = await Promise.all([mixed, burned, minted].map(async (ctx) => (await unaccounted.match(ctx, chain))[0]!.reason));
   assert.deepEqual(reasons, ['inputs from the wallet and from others', 'tokens created or destroyed', 'tokens created or destroyed']);
@@ -111,6 +113,37 @@ test('unaccounted row: wallets, balance change and the tokens involved', async (
   assert.deepEqual(pick(rows, 'wallet_name', 'bch_delta', 'tx_fee_bch', 'token_categories'), [
     ['alice+bob', '-0.00010000', '0.00011000', CAT],
   ]);
+});
+
+test('token genesis: the new category, what was created and who holds it; other tokens still count as sent', async () => {
+  // The category of a new token is the txid of the spent output 0: here the parent, 'aa…'.
+  const NEW = 'aa'.repeat(32);
+  const created = (sats: bigint, lockingBytecode: Uint8Array, amount: bigint, nft?: string): Output => ({
+    lockingBytecode,
+    valueSatoshis: sats,
+    token: { category: hexToBin(NEW), amount, ...(nft === undefined ? {} : { nft: { capability: 'mutable' as const, commitment: hexToBin(nft) } }) },
+  });
+  const bcmr = { lockingBytecode: hexToBin('6a0442434d520211220a697066733a2f2f616263'), valueSatoshis: 0n };
+  const ctx = context(
+    [out(50000n, A), out(1000n, A, 500n)],
+    [created(1000n, OTHER, 900n, ''), created(1000n, A, 100n), out(1000n, OTHER, 500n), bcmr, out(47000n, A)],
+  );
+  const rows = await tokenGenesis.match(ctx, chain);
+  assert.deepEqual(Object.keys(rows[0]!), [...tokenGenesis.columns]);
+  assert.deepEqual(pick(rows, 'wallet_name', 'token_category', 'token_amount', 'nft_count', 'wallet_token_amount', 'wallet_nft_count', 'bcmr_uri'), [
+    ['alice', NEW, 1000n, 1, 100n, 0, 'ipfs://abc'],
+  ]);
+  assert.match(String(rows[0]!.other_addresses), /^bitcoincash:q\w+$/);
+  // The existing token sent along is a transfer; the new one is not "received".
+  assert.deepEqual(pick(await tokenTransfers.match(ctx, chain), 'direction', 'token_category', 'token_amount'), [['send', CAT, -500n]]);
+  assert.deepEqual(pick(await bchTransfers.match(ctx, chain), 'direction', 'bch_delta'), [['send', '-0.00003000']]);
+});
+
+test('no genesis row for a token the wallet did not create itself', async () => {
+  const received: Output = { lockingBytecode: A, valueSatoshis: 1000n, token: { category: hexToBin('aa'.repeat(32)), amount: 5n } };
+  const ctx = context([out(50000n, OTHER)], [received]);
+  assert.deepEqual(await tokenGenesis.match(ctx, chain), []);
+  assert.deepEqual(pick(await tokenTransfers.match(ctx, chain), 'direction', 'token_amount'), [['receive', 5n]]);
 });
 
 // A pool of someone else that the wallet trades with.

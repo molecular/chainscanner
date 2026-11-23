@@ -17,6 +17,7 @@ Patterns so far:
 | `paryon-staking.csv` | ParyonUSD stability pool: PUSD staked, yield claimed, PUSD unstaked |
 | `bch-transfers.csv` | wallet whose BCH balance changed in a plain transfer |
 | `token-transfers.csv` | wallet and token in a plain CashToken transfer |
+| `token-genesis.csv` | token category created by a scanned wallet |
 | `unaccounted.csv` | transaction that none of the above accounts for |
 
 Exchanges whose contracts have the same structure share a pattern and a CSV file; the
@@ -24,8 +25,8 @@ Exchanges whose contracts have the same structure share a pattern and a CSV file
 
 Every transaction of the scanned wallets ends up in at least one file. The specific
 patterns come first. A transaction none of them recognises is reported as a plain
-transfer if it is one: either paid for entirely by scanned wallets, with no tokens
-created or destroyed, or not paid for by them at all. Everything else is listed in
+transfer if it is one: either paid for entirely by scanned wallets, with no existing
+tokens created or destroyed, or not paid for by them at all. Everything else is listed in
 `unaccounted.csv` with the reason.
 
 ## Requirements
@@ -130,6 +131,12 @@ point at `chainscanner/src/types.ts`.
   tokens. `internal` is `true` when nothing went to anyone else (between own addresses
   or scanned wallets); then both sides have a row. `counterparty_addresses` lists up to
   10 addresses of the other side.
+
+- `token-genesis.csv`: one row per category created. `token_amount` / `nft_count` are what
+  was created, the `wallet_` columns what the scanned wallets hold of it afterwards,
+  `other_addresses` where the rest went, `bcmr_uri` the metadata location if announced.
+  The transaction's BCH is in `bch-transfers.csv`, other tokens it moves in
+  `token-transfers.csv`; the new tokens themselves are not in `token-transfers.csv`.
 
 ## Development
 
