@@ -3,10 +3,14 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { binToHex, encodeDataPush, encodeTransactionBCH, hashTransactionUiOrder, hexToBin } from '@bitauth/libauth';
 import type { TransactionBCH } from '@bitauth/libauth';
-import { poolLockingBytecode, poolScript } from '../src/cauldron.ts';
 import { buildContext, decodeTx } from '../src/context.ts';
-import { cauldronPoolCreations } from '../src/patterns/cauldron-pool-creations.ts';
-import { cauldronPoolWithdrawals } from '../src/patterns/cauldron-pool-withdrawals.ts';
+import {
+  cauldronPoolCreations,
+  cauldronPoolWithdrawals,
+  guanacoPoolCreations,
+  guanacoPoolWithdrawals,
+} from '../src/patterns/index.ts';
+import { cauldron, guanaco, poolLockingBytecode } from '../src/pools.ts';
 import type { ChainAccess } from '../src/types.ts';
 
 const CREATION = '1fce72683f983f51197acabae7d7fd949dac8a94184e177484bac0248f9543ec';
@@ -51,7 +55,12 @@ function fakeChain(txs: Record<string, TransactionBCH> = {}) {
 }
 
 /** A trade: spends the pool at `from` through the contract's trade branch and recreates it at output 0. */
-function trade(from: { txid: string; vout: number }, sats: bigint, tokens: bigint): TransactionBCH {
+function trade(
+  from: { txid: string; vout: number },
+  sats: bigint,
+  tokens: bigint,
+  script = cauldron.scripts(OWNER)[0]!,
+): TransactionBCH {
   return {
     version: 2,
     locktime: 0,
@@ -60,12 +69,12 @@ function trade(from: { txid: string; vout: number }, sats: bigint, tokens: bigin
         outpointTransactionHash: hexToBin(from.txid),
         outpointIndex: from.vout,
         sequenceNumber: 0,
-        unlockingBytecode: encodeDataPush(poolScript(OWNER)),
+        unlockingBytecode: encodeDataPush(hexToBin(script)),
       },
     ],
     outputs: [
       {
-        lockingBytecode: poolLockingBytecode(OWNER),
+        lockingBytecode: poolLockingBytecode(script),
         valueSatoshis: sats,
         token: { category: hexToBin(CATEGORY), amount: tokens },
       },
@@ -223,5 +232,125 @@ test('a trade of a pool is not a withdrawal', async () => {
   const parent = trade({ txid: CREATION, vout: 1 }, 3000000000n, 1540000000n);
   const tx = trade({ txid: 'aa'.repeat(32), vout: 0 }, 2900000000n, 1600000000n);
   const ctx = buildContext('dd'.repeat(32), tx, block, new Map([['aa'.repeat(32), parent]]), new Map());
+  assert.deepEqual(await cauldronPoolWithdrawals.match(ctx, chain), []);
+});
+
+// Guanaco: made-up transactions with a made-up owner; the contract bytes are the real ones.
+const G_OWNER = '11'.repeat(20);
+const G_SCRIPT_5_10000 =
+  `746376a914${G_OWNER}88ac67c0d1c0ce88c25288c0cdc0c788c0c6c0cc9490559502102796765a96c48cc09476cc5279a269` +
+  'cd1976a914748e3dffdc1ab726e8d7d8d381e56034871fe62388ac8894c0c6c0d095c0cc527994c0d395a17768';
+const G_CREATION = 'a1'.repeat(32);
+const G_TRADE = 'a2'.repeat(32);
+const G_WITHDRAWAL = 'a3'.repeat(32);
+const guanacoMarker = { lockingBytecode: hexToBin(`6a064755414e414314${G_OWNER}`), valueSatoshis: 0n };
+const guanacoCreation = (script: string): TransactionBCH => {
+  const tx = trade({ txid: 'a0'.repeat(32), vout: 0 }, 7452083333n, 2500000n, script);
+  tx.inputs[0]!.unlockingBytecode = hexToBin('00');
+  tx.outputs.push(guanacoMarker);
+  return tx;
+};
+
+test('guanaco: the fee variants seen on chain are pool scripts of their owner', () => {
+  const scripts = guanaco.scripts(G_OWNER);
+  for (const fee of ['021027', '5595021027', '539502e803']) {
+    const script = scripts.find((candidate) => candidate.includes(`c0cc9490${fee}`));
+    assert.ok(script, fee);
+    assert.equal(guanaco.scriptOwner(script), G_OWNER);
+  }
+  assert.ok(scripts.includes(G_SCRIPT_5_10000));
+  assert.equal(new Set(scripts).size, scripts.length);
+  // The two exchanges do not recognise each other's contracts.
+  assert.equal(cauldron.scriptOwner(G_SCRIPT_5_10000), undefined);
+  assert.equal(guanaco.scriptOwner(cauldron.scripts(G_OWNER)[0]!), undefined);
+});
+
+test('guanaco pool creation: GUANAC marker plus a pool of any known fee', async () => {
+  const { chain, warnings } = fakeChain();
+  const ctx = buildContext(G_CREATION, guanacoCreation(G_SCRIPT_5_10000), block, new Map(), new Map());
+  const rows = await guanacoPoolCreations.match(ctx, chain);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(Object.keys(rows[0]!), [...guanacoPoolCreations.columns]);
+  assert.deepEqual(
+    [rows[0]!.pool_vout, rows[0]!.owner_pkh, rows[0]!.bch, rows[0]!.token_amount, rows[0]!.pools_in_tx],
+    [0, G_OWNER, '74.52083333', 2500000n, 1],
+  );
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(await cauldronPoolCreations.match(ctx, chain), []);
+  assert.deepEqual(warnings, []);
+});
+
+test('guanaco pool creation: tokens sent to an unknown contract are reported, not booked', async () => {
+  const { chain, warnings } = fakeChain();
+  const unknownFee = G_SCRIPT_5_10000.replace('c0cc94905595021027', 'c0cc94905595024e20');
+  const ctx = buildContext(G_CREATION, guanacoCreation(unknownFee), block, new Map(), new Map());
+  assert.deepEqual(await guanacoPoolCreations.match(ctx, chain), []);
+  assert.equal(warnings.length, 2);
+});
+
+test('guanaco pool withdrawal: traced back through a trade to its creation', async () => {
+  const txs = {
+    [G_CREATION]: guanacoCreation(G_SCRIPT_5_10000),
+    [G_TRADE]: trade({ txid: G_CREATION, vout: 0 }, 9823512989n, 1901513n, G_SCRIPT_5_10000),
+  };
+  const withdrawal = trade({ txid: G_TRADE, vout: 0 }, 9823511807n, 1901513n, G_SCRIPT_5_10000);
+  withdrawal.inputs[0]!.unlockingBytecode = Uint8Array.from([
+    ...encodeDataPush(new Uint8Array(65)),
+    ...encodeDataPush(new Uint8Array(33)),
+    ...encodeDataPush(hexToBin(G_SCRIPT_5_10000)),
+  ]);
+  const { chain, warnings, memos } = fakeChain(txs);
+  const ctx = buildContext(G_WITHDRAWAL, withdrawal, block, new Map(Object.entries(txs)), new Map());
+  const rows = await guanacoPoolWithdrawals.match(ctx, chain);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(
+    [rows[0]!.owner_pkh, rows[0]!.bch, rows[0]!.token_amount, rows[0]!.creation_txid, rows[0]!.creation_vout],
+    [G_OWNER, '98.23512989', 1901513n, G_CREATION, 0],
+  );
+  assert.equal(rows[0]!.trades_since_creation, 1);
+  assert.deepEqual([...memos.keys()], [`guanaco-pool-origin.${G_TRADE}-0`]);
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(await cauldronPoolWithdrawals.match(ctx, chain), []);
+});
+
+// Guanaco: the real example transactions.
+const GF_CREATION = '5f1c307afe2e6b19fe43d4bada65e3d03d7120b968b2fe815cff753267f81173';
+const GF_WITHDRAWAL = 'f4b664e2b05d1752b5a921e34c3b4ac19ca4f662f7d96fb201ab335f5a406d62';
+const GF_OWNER = 'ab0de1203d427481b247faa0b434af9fd49a3ee8';
+const GF_POOL = 'bitcoincash:pdep6q7wxaht888ygf4yx532juj600n6wyspq8x748t7h7ej382skahva7dsh';
+const gfCreationHex = load(`${GF_CREATION}_guanaco_pusd_pool_creation.txn`);
+const gfWithdrawalHex = load(`${GF_WITHDRAWAL}_guanaco_pusd_pool_withdrawal.txn`);
+
+test('guanaco fixtures: creation and the withdrawal traced back to it', async () => {
+  assert.equal(binToHex(hashTransactionUiOrder(hexToBin(gfCreationHex))), GF_CREATION);
+  assert.equal(binToHex(hashTransactionUiOrder(hexToBin(gfWithdrawalHex))), GF_WITHDRAWAL);
+
+  // The withdrawal spends output 0 of this transaction; stand in one trade between it and the creation.
+  const lastTrade = '09d8c3707562e0d1a1bf4834d25cdf7bb6d1993ee3ef54ea61a10f6c08715504';
+  const script = G_SCRIPT_5_10000.replace(G_OWNER, GF_OWNER);
+  const txs = {
+    [GF_CREATION]: decodeTx(gfCreationHex),
+    [lastTrade]: trade({ txid: GF_CREATION, vout: 0 }, 9823512989n, 1901513n, script),
+  };
+  const { chain, warnings } = fakeChain(txs);
+
+  const created = await guanacoPoolCreations.match(context(gfCreationHex, GF_CREATION), chain);
+  assert.equal(created.length, 1);
+  assert.deepEqual(
+    [created[0]!.pool_vout, created[0]!.pool_address, created[0]!.owner_pkh, created[0]!.bch, created[0]!.token_amount],
+    [0, GF_POOL, GF_OWNER, '74.52083333', 2500000n],
+  );
+
+  const ctx = context(gfWithdrawalHex, GF_WITHDRAWAL, new Map(Object.entries(txs)));
+  const withdrawn = await guanacoPoolWithdrawals.match(ctx, chain);
+  assert.equal(withdrawn.length, 1);
+  const row = withdrawn[0]!;
+  assert.deepEqual(
+    [row.pool_address, row.owner_pkh, row.bch, row.token_amount, row.creation_txid, row.creation_vout, row.tx_fee_bch],
+    [GF_POOL, GF_OWNER, '98.23512989', 1901513n, GF_CREATION, 0, '0.00000382'],
+  );
+  assert.deepEqual(warnings, []);
+  // Neither is a Cauldron transaction.
+  assert.deepEqual(await cauldronPoolCreations.match(context(gfCreationHex, GF_CREATION), chain), []);
   assert.deepEqual(await cauldronPoolWithdrawals.match(ctx, chain), []);
 });

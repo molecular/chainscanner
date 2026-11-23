@@ -10,6 +10,10 @@ Patterns so far:
 |---|---|
 | `cauldron-pool-creations.csv` | Cauldron pool created |
 | `cauldron-pool-withdrawals.csv` | Cauldron pool withdrawn, with a reference to its creation |
+| `guanaco-pool-creations.csv` | Guanaco pool created |
+| `guanaco-pool-withdrawals.csv` | Guanaco pool withdrawn, with a reference to its creation |
+
+The Guanaco files have the same columns as the Cauldron ones.
 
 ## Requirements
 
@@ -71,8 +75,8 @@ point at `chainscanner/src/types.ts`.
 - BCH amounts are decimal with 8 places; token amounts are raw base units.
 - `tx_fee_bch` and `pools_in_tx` describe the whole transaction and repeat on every
   row of that transaction.
-- In `cauldron-pool-withdrawals.csv`, `creation_txid` + `creation_vout` match `txid` +
-  `pool_vout` in `cauldron-pool-creations.csv`. They are empty if the pool could not be
+- In a `*-pool-withdrawals.csv`, `creation_txid` + `creation_vout` match `txid` +
+  `pool_vout` in the same exchange's `*-pool-creations.csv`. They are empty if the pool could not be
   traced back to a creation (a warning is printed).
 
 ## Development
