@@ -17,6 +17,7 @@ Patterns so far:
 | `paryon-staking.csv` | ParyonUSD stability pool: PUSD staked, yield claimed, PUSD unstaked |
 | `anyhedge.csv` | AnyHedge contract (v0.11, v0.12) funded by or settled to a scanned wallet |
 | `tapswap.csv` | TapSwap offer created, cancelled or taken |
+| `nft-mints.csv` | NFT bought from a collection's minting contract |
 | `bch-transfers.csv` | wallet whose BCH balance changed in a plain transfer |
 | `token-transfers.csv` | wallet and token in a plain CashToken transfer |
 | `token-genesis.csv` | token category created by a scanned wallet |
@@ -158,6 +159,14 @@ point at `chainscanner/src/types.ts`.
   marketplace. `offer_txid` is the transaction that created the offer. `bch_delta` is the
   wallets' balance change in the transaction. One contract (id `3d400caf`) is known;
   an announcement of another is reported as a warning.
+
+- `nft-mints.csv` has one row per NFT purchase from a minting contract (a contract that
+  holds a collection's minting NFT and creates a new NFT for whoever pays the price).
+  `nft_commitments` identifies the NFTs received, `contract_bch_delta` is the price paid
+  into the contract, `bch_delta` the wallets' balance change including fee and the BCH
+  sitting on the NFT output. The contract is recognised by its code; one such contract
+  is known. Other contracts that hand out an NFT for a payment are not assumed to be
+  purchases.
 
 ## Development
 
