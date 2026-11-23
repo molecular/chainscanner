@@ -87,6 +87,30 @@ export function createTxSource(electrum: Electrum, cache: Cache, stats: ScanStat
   };
 }
 
+export type BlockTimes = (height: number) => Promise<number>;
+
+/** Block times in unix seconds by height, read from the block headers (cached on disk). */
+export function createBlockTimes(electrum: Electrum, cache: Cache): BlockTimes {
+  let tip: Promise<number> | undefined;
+  const timestamps = new Map<number, Promise<number>>();
+  return (height) => {
+    let promise = timestamps.get(height);
+    if (!promise) {
+      promise = (async () => {
+        let hex = await cache.getHeader(height);
+        if (hex === undefined) {
+          hex = await electrum.header(height);
+          tip ??= electrum.tipHeight();
+          if ((await tip) - height >= HEADER_CACHE_DEPTH) await cache.putHeader(height, hex);
+        }
+        return Buffer.from(hex, 'hex').readUInt32LE(68);
+      })();
+      timestamps.set(height, promise);
+    }
+    return promise;
+  };
+}
+
 /** Run `fn` over `items` with at most `limit` calls in flight, keeping result order. */
 async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
@@ -107,6 +131,31 @@ function chainOrder(a: { txid: string; height: number }, b: { txid: string; heig
   return rank(a.height) - rank(b.height) || a.txid.localeCompare(b.txid);
 }
 
+const sameBlock = (a: { height: number }, b: { height: number }) => a.height === b.height || (a.height <= 0 && b.height <= 0);
+
+/**
+ * Put transactions of the same block (or all unconfirmed ones) in the order they
+ * spend each other: a transaction comes after every listed transaction of its block
+ * that it spends from. The order is otherwise kept.
+ */
+export function spendingOrder(contexts: readonly TxContext[]): TxContext[] {
+  const result: TxContext[] = [];
+  const placed = new Set<string>();
+  const byTxid = new Map(contexts.map((ctx) => [ctx.txid, ctx]));
+  const place = (ctx: TxContext, visiting: Set<string>) => {
+    if (placed.has(ctx.txid) || visiting.has(ctx.txid)) return;
+    visiting.add(ctx.txid);
+    for (const input of ctx.inputs) {
+      const parent = byTxid.get(input.outpointTxid);
+      if (parent && parent.height === ctx.height) place(parent, visiting);
+    }
+    placed.add(ctx.txid);
+    result.push(ctx);
+  };
+  for (const ctx of contexts) place(ctx, new Set());
+  return result;
+}
+
 /**
  * Find every transaction that touches an address of the given xpubs and yield it
  * together with its resolved inputs, in chain order.
@@ -114,7 +163,7 @@ function chainOrder(a: { txid: string; height: number }, b: { txid: string; heig
 export async function* scanTransactions(
   entries: readonly XpubEntry[],
   electrum: Electrum,
-  cache: Cache,
+  blockTime: BlockTimes,
   { transaction }: TxSource,
   options: ScanOptions,
   stats: ScanStats,
@@ -155,25 +204,6 @@ export async function* scanTransactions(
   stats.transactions = heights.size;
   log(`${stats.addressesUsed} used addresses, ${heights.size} transactions`);
 
-  // 2. Block times, from the headers.
-  const tip = await electrum.tipHeight();
-  const timestamps = new Map<number, Promise<number>>();
-  const timestamp = (height: number): Promise<number> => {
-    let promise = timestamps.get(height);
-    if (!promise) {
-      promise = (async () => {
-        let hex = await cache.getHeader(height);
-        if (hex === undefined) {
-          hex = await electrum.header(height);
-          if (tip - height >= HEADER_CACHE_DEPTH) await cache.putHeader(height, hex);
-        }
-        return Buffer.from(hex, 'hex').readUInt32LE(68);
-      })();
-      timestamps.set(height, promise);
-    }
-    return promise;
-  };
-
   // 3. Resolve and yield in chain order, loading a window of transactions ahead.
   const ordered = [...heights].map(([txid, height]) => ({ txid, height })).sort(chainOrder);
   const load = async ({ txid, height }: { txid: string; height: number }): Promise<TxContext> => {
@@ -183,15 +213,19 @@ export async function* scanTransactions(
     );
     const parents = new Map<string, TransactionBCH>();
     await Promise.all(parentIds.map(async (id) => parents.set(id, await transaction(id))));
-    const block = height > 0 ? { height, timestamp: await timestamp(height) } : null;
+    const block = height > 0 ? { height, timestamp: await blockTime(height) } : null;
     return buildContext(txid, tx, block, parents, owners);
   };
-  for (let start = 0; start < ordered.length; start += options.concurrency) {
-    const window = ordered.slice(start, start + options.concurrency);
+  for (let start = 0; start < ordered.length; ) {
+    // Transactions of one block stay together so that they can be put in spending order.
+    let end = Math.min(start + options.concurrency, ordered.length);
+    while (end < ordered.length && sameBlock(ordered[end]!, ordered[end - 1]!)) end++;
+    const window = ordered.slice(start, end);
     // Parents are fetched in parallel per transaction, so keep the outer fan-out small.
     const contexts = await mapLimit(window, Math.max(1, Math.floor(options.concurrency / 2)), load);
-    yield* contexts;
-    log(`processed ${Math.min(start + window.length, ordered.length)}/${ordered.length} transactions`);
+    yield* spendingOrder(contexts);
+    start = end;
+    log(`processed ${end}/${ordered.length} transactions`);
   }
   return stats;
 }

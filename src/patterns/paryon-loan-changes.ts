@@ -1,25 +1,83 @@
 import { binToHex } from '@bitauth/libauth';
+import type { TransactionBCH } from '@bitauth/libauth';
 import { LOAN_FUNCTIONS, loanDebt, loanEvent, loanFunction, sidecarLoanId } from '../paryon.ts';
-import type { Pattern } from '../types.ts';
+import type { ChainAccess, Pattern, Row } from '../types.ts';
 import { bch, isoTime } from './util.ts';
 
 const MANAGE = 0x02;
-/** Changing the interest rate moves neither collateral nor debt, so there is nothing to report. */
 const CHANGE_INTEREST = 0x08;
+/** Events that end the walk back from an owner's transaction: each has a row (or creation) of its own. */
+const OWNER_EVENTS = ['borrow', 'manage'];
+/** No loan has anywhere near this many events between two transactions of its owner. */
+const MAX_EVENTS_BETWEEN = 10000;
+
+interface LoanStep {
+  txid: string;
+  event: string;
+  /** Index of the loan among the inputs and, if it stays open, among the outputs. */
+  index: number;
+  previousTxid: string;
+  debtBefore: bigint;
+  debtAfter: bigint;
+  collateralBefore: bigint;
+  collateralAfter: bigint;
+}
 
 /**
- * ParyonUSD loan changed by its owner (loan function `manage`): PUSD repaid, collateral
- * added or taken out, or all of the debt repaid, which closes the loan and returns the
- * collateral. One row per transaction; `loan_id` matches paryon-loan-creations.csv.
+ * What others did to a loan before the owner spent it at `txid:vout`, oldest first:
+ * every transaction between that output and the owner's previous transaction (or the
+ * loan's creation). All loan functions keep the loan at the same input and output index.
+ */
+async function eventsByOthers(txid: string, vout: number, loanId: string, chain: ChainAccess): Promise<LoanStep[]> {
+  const steps: LoanStep[] = [];
+  let tx: TransactionBCH = await chain.transaction(txid);
+  for (let count = 0; ; count++) {
+    const event = loanEvent(tx.outputs, vout);
+    if (event !== undefined && OWNER_EVENTS.includes(event)) break;
+    const input = tx.inputs[vout];
+    const previousTxid = input ? binToHex(input.outpointTransactionHash) : '';
+    const previous = input ? await chain.transaction(previousTxid) : undefined;
+    const before = previous?.outputs[input!.outpointIndex];
+    const debtBefore = loanDebt(before);
+    if (event === undefined || !before || debtBefore === undefined || count >= MAX_EVENTS_BETWEEN) {
+      chain.warn(`Paryon loan ${loanId}: cannot follow its history back beyond ${txid}:${vout}; earlier changes are missing`);
+      break;
+    }
+    const after = tx.outputs[vout]!;
+    steps.push({
+      txid,
+      event,
+      index: vout,
+      previousTxid,
+      debtBefore,
+      debtAfter: loanDebt(after)!,
+      collateralBefore: before.valueSatoshis,
+      collateralAfter: after.valueSatoshis,
+    });
+    txid = previousTxid;
+    vout = input!.outpointIndex;
+    tx = previous!;
+  }
+  return steps.reverse();
+}
+
+/**
+ * Every change to a ParyonUSD loan from its creation to its end, one row per
+ * transaction, in order; `loan_id` matches paryon-loan-creations.csv. A row continues
+ * where the previous row of the loan (or its creation) left off.
  *
- * The contract fixes the layout: inputs 0 price contract, 1 loan, 2 loan sidecar,
- * 3 manage function, 4 loan key. If the loan stays open it is recreated at output 1;
- * repaid PUSD is burned in an OP_RETURN output.
+ * `event` is the loan function that ran:
+ *  - `manage`: the owner repaid PUSD, added or took out collateral, or repaid
+ *    everything, which closes the loan and returns the collateral (`closed`).
+ *  - `payInterest`: interest was taken from the collateral.
+ *  - `redeem`: someone redeemed PUSD against the loan; debt and collateral both go down.
+ *  - `startRedemption`, `swapInRedemption`, `swapOutRedemption`, `changeInterest`:
+ *    listed for completeness, they change neither debt nor collateral.
  *
- * `previous_event` says what the transaction that the loan output came from did to
- * the loan: `borrow` or a loan function. Anything but borrow, manage and changeInterest
- * there means others have changed the loan in between (interest taken from the
- * collateral, a redemption), which this file does not show.
+ * Only `manage` transactions involve the owner's wallet. The others are found by
+ * walking back from the owner's next `manage` to the previous one, so they appear
+ * once the owner has touched the loan again. A liquidated loan is never touched
+ * again and gets no row.
  */
 export const paryonLoanChanges: Pattern = {
   name: 'paryon-loan-changes',
@@ -28,21 +86,20 @@ export const paryonLoanChanges: Pattern = {
     'height',
     'timestamp',
     'wallet_name',
+    'event',
     'input_index',
     'loan_id',
     'token_category',
-    'repaid_token_amount',
     'debt_before',
     'debt_after',
     'collateral_before_bch',
     'collateral_after_bch',
     'closed',
     'previous_txid',
-    'previous_event',
     'tx_fee_bch',
   ],
   async match(ctx, chain) {
-    const rows = [];
+    const rows: Row[] = [];
     for (const input of ctx.inputs) {
       const debtBefore = loanDebt(input.prevout);
       if (!input.prevout || debtBefore === undefined) continue;
@@ -52,39 +109,55 @@ export const paryonLoanChanges: Pattern = {
         chain.warn(`${ctx.txid} spends a Paryon loan at input ${input.index} without sidecar and function; left out`);
         continue;
       }
-      if (code === CHANGE_INTEREST) continue;
+      // Anything but manage is reported from the owner's next manage transaction, see above.
+      // A wallet that runs such a function on someone else's loan (a redemption) is another pattern.
       if (code !== MANAGE) {
-        const name = LOAN_FUNCTIONS[code] ?? `0x${code.toString(16)}`;
-        chain.warn(`${ctx.txid} runs Paryon loan function ${name} on loan ${loanId}, which is not reported yet`);
+        if (code !== CHANGE_INTEREST && LOAN_FUNCTIONS[code] === undefined) {
+          chain.warn(`${ctx.txid} runs unknown Paryon loan function 0x${code.toString(16)} on loan ${loanId}`);
+        }
         continue;
+      }
+      const wallet = ctx.wallets.join('+');
+      const category = binToHex(input.prevout.token!.category);
+      for (const step of await eventsByOthers(input.outpointTxid, input.outpointIndex, loanId, chain)) {
+        const block = await chain.block(step.txid);
+        rows.push({
+          txid: step.txid,
+          height: block?.height ?? null,
+          timestamp: isoTime(block?.timestamp ?? null),
+          wallet_name: wallet,
+          event: step.event,
+          input_index: step.index,
+          loan_id: loanId,
+          token_category: category,
+          debt_before: step.debtBefore,
+          debt_after: step.debtAfter,
+          collateral_before_bch: bch(step.collateralBefore),
+          collateral_after_bch: bch(step.collateralAfter),
+          closed: 'false',
+          previous_txid: step.previousTxid,
+          // Not paid by the owner.
+          tx_fee_bch: null,
+        });
       }
       // An open loan is recreated at output 1; a closed one leaves nothing behind.
       const debtAfter = loanDebt(ctx.outputs[1]);
       const closed = debtAfter === undefined;
-      const parent = await chain.transaction(input.outpointTxid);
-      const previousEvent = loanEvent(parent.outputs, input.outpointIndex) ?? 'unknown';
-      if (!['borrow', 'manage', 'changeInterest'].includes(previousEvent)) {
-        chain.warn(
-          `Paryon loan ${loanId} was changed by ${previousEvent} in ${input.outpointTxid} before ${ctx.txid}; ` +
-            'changes made by others are not reported',
-        );
-      }
       rows.push({
         txid: ctx.txid,
         height: ctx.height,
         timestamp: isoTime(ctx.timestamp),
-        wallet_name: ctx.wallets.join('+'),
+        wallet_name: wallet,
+        event: 'manage',
         input_index: input.index,
         loan_id: loanId,
-        token_category: binToHex(input.prevout.token!.category),
-        repaid_token_amount: debtBefore - (debtAfter ?? 0n),
+        token_category: category,
         debt_before: debtBefore,
         debt_after: debtAfter ?? 0n,
         collateral_before_bch: bch(input.prevout.valueSatoshis),
         collateral_after_bch: bch(closed ? 0n : ctx.outputs[1]!.valueSatoshis),
         closed: closed ? 'true' : 'false',
         previous_txid: input.outpointTxid,
-        previous_event: previousEvent,
         tx_fee_bch: bch(ctx.fee),
       });
     }

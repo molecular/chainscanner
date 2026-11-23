@@ -11,7 +11,9 @@ Patterns so far:
 | `pool-creations.csv` | liquidity pool created on Cauldron or Guanaco |
 | `pool-withdrawals.csv` | liquidity pool withdrawn, with a reference to its creation |
 | `paryon-loan-creations.csv` | ParyonUSD loan taken out |
-| `paryon-loan-changes.csv` | ParyonUSD loan changed by its owner: repaid in part or in full, collateral added or taken out |
+| `paryon-loan-changes.csv` | change to a ParyonUSD loan, by its owner or by others, from creation to close |
+| `paryon-redemptions.csv` | ParyonUSD redemption finished: PUSD redeemed against someone else's loan for BCH |
+| `paryon-staking.csv` | ParyonUSD stability pool: PUSD staked, yield claimed, PUSD unstaked |
 
 Exchanges whose contracts have the same structure share a pattern and a CSV file; the
 `dex` column tells them apart.
@@ -80,15 +82,34 @@ point at `chainscanner/src/types.ts`.
   `pool_vout` in `pool-creations.csv`. They are empty if the pool could not be
   traced back to a creation (a warning is printed).
 
-- In `paryon-loan-changes.csv`, `loan_id` matches `loan_id` in `paryon-loan-creations.csv`.
-  A row with `closed` = `true` is the full repayment; `collateral_before_bch` is what came
-  back. `previous_event` is what happened to the loan in the transaction before this one:
-  `borrow`, `manage` (an earlier row of this file) or `changeInterest` are harmless.
-  Anything else (`payInterest`, `redeem`, ...) means others changed the loan in between;
-  those changes are not in any file yet and a warning is printed.
-- Changes to a loan that do not involve the wallet (interest taken from the collateral,
-  redemptions, liquidation) are not found by the scan. A liquidated loan simply never
-  gets a closing row.
+- `paryon-loan-changes.csv` is the full history of each loan: `loan_id` matches
+  `paryon-loan-creations.csv`, and every row continues where the previous row of that
+  loan (or its creation) left off; `previous_txid` names that transaction. `event` is
+  the loan function that ran:
+  - `manage`: the owner repaid, added or took out collateral, or repaid everything
+    (`closed` = `true`; `collateral_before_bch` is what came back).
+  - `payInterest`: interest was taken from the collateral.
+  - `redeem`: someone redeemed PUSD against the loan; debt and collateral both go down.
+  - `startRedemption`, `swapInRedemption`, `swapOutRedemption`, `changeInterest`: change
+    neither debt nor collateral.
+
+  Only `manage` rows are transactions of the wallet. The other rows carry the txid and
+  block of someone else's transaction and no fee. They are found by walking back from
+  the owner's next `manage`, so they show up once the owner has touched the loan again.
+  A liquidated loan is never touched again: it gets no rows after its last `manage`.
+
+- In `paryon-redemptions.csv`, `txid` is the transaction that paid out the BCH and
+  `start_txid` the earlier one in which the wallet gave the PUSD. `token_amount` =
+  `redeemed_token_amount` + `returned_token_amount`; a cancelled redemption returns
+  everything. A redemption that has been started but not finished has no row yet.
+
+- `paryon-staking.csv` follows each stake through its receipt NFTs: `previous_txid` is the
+  row the spent receipt came from. `event` is `stake` (the wallet pays `staked_after`
+  PUSD), `claim` (the wallet is paid `bch` for a past epoch) or `unstake` (the wallet gets
+  `returned_token_amount` PUSD and `bch` for the running epoch). When the pool used PUSD
+  for liquidations, a `claim` lowers the stake (`staked_after` < `staked_before`) and an
+  `unstake` returns less than `staked_before`; the BCH bought with it is part of `bch`.
+  `bch` is the earnings alone, not the output they arrive in, which can include change.
 
 ## Development
 

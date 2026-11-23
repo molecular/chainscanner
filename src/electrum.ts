@@ -3,6 +3,7 @@ import {
   fetchCurrentChainTip,
   fetchHistory,
   fetchTransaction,
+  fetchTransactionBlockHeight,
   initializeElectrumClient,
 } from '@electrum-cash/protocol';
 import { ElectrumTcpSocket } from '@electrum-cash/tcp-socket';
@@ -19,6 +20,8 @@ export interface Electrum {
   history(address: string): Promise<HistoryEntry[]>;
   /** Raw transaction hex; the txid is verified against the returned data. */
   transaction(txid: string): Promise<string>;
+  /** Block height of a transaction; 0 or negative while unconfirmed. */
+  transactionHeight(txid: string): Promise<number>;
   /** 80-byte block header as hex. */
   header(height: number): Promise<string>;
   tipHeight(): Promise<number>;
@@ -37,6 +40,7 @@ export async function connect(server: ServerConfig): Promise<Electrum> {
       return entries.map((entry) => ({ txid: entry.tx_hash, height: entry.height }));
     },
     transaction: (txid) => fetchTransaction(client, txid),
+    transactionHeight: async (txid) => (await fetchTransactionBlockHeight(client, txid)) ?? 0,
     header: (height) => fetchBlockHeaderFromBlockHeight(client, height),
     tipHeight: async () => (await fetchCurrentChainTip(client)).height,
     async disconnect() {

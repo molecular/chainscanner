@@ -1,7 +1,7 @@
 import { Cache } from './cache.ts';
 import { connect } from './electrum.ts';
 import { patterns as allPatterns } from './patterns/index.ts';
-import { createTxSource, emptyStats, scanTransactions } from './scanner.ts';
+import { createBlockTimes, createTxSource, emptyStats, scanTransactions } from './scanner.ts';
 import type { ScanStats } from './scanner.ts';
 import type { ChainAccess, Config, Pattern, Row } from './types.ts';
 import { loadXpubs } from './xpubs.ts';
@@ -32,9 +32,14 @@ export async function scan(
   const electrum = await connect(config.server);
   try {
     const source = createTxSource(electrum, cache, stats);
+    const blockTime = createBlockTimes(electrum, cache);
     const chain: ChainAccess = {
       transaction: source.transaction,
       prefetch: source.prefetch,
+      async block(txid) {
+        const height = await electrum.transactionHeight(txid);
+        return height > 0 ? { height, timestamp: await blockTime(height) } : null;
+      },
       addressHistory: async (address) => (await electrum.history(address)).map((entry) => entry.txid),
       async memo<T>(key: string, compute: () => Promise<T | undefined>) {
         const stored = await cache.getMemo(key);
@@ -46,7 +51,7 @@ export async function scan(
       warn: (message) => log(`warning: ${message}`),
     };
     const scanOptions = { gapLimit: config.gapLimit, concurrency: config.concurrency, log };
-    for await (const ctx of scanTransactions(entries, electrum, cache, source, scanOptions, stats)) {
+    for await (const ctx of scanTransactions(entries, electrum, blockTime, source, scanOptions, stats)) {
       for (const pattern of patterns) rows.get(pattern.name)!.push(...(await pattern.match(ctx, chain)));
     }
   } finally {

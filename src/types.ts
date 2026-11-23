@@ -77,6 +77,8 @@ export type Row = Record<string, Cell>;
 export interface ChainAccess {
   /** Any transaction by txid (cached on disk). */
   transaction(txid: string): Promise<TransactionBCH>;
+  /** The block a transaction is in (height, time in unix seconds), or null while unconfirmed. */
+  block(txid: string): Promise<{ height: number; timestamp: number } | null>;
   /** Txids of every transaction that pays to or spends from the address. */
   addressHistory(address: string): Promise<string[]>;
   /**

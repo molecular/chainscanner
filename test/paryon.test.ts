@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { hexToBin } from '@bitauth/libauth';
 import type { Output, TransactionBCH } from '@bitauth/libauth';
 import { buildContext } from '../src/context.ts';
-import { PUSD_CATEGORIES, loanDebt, loanEvent } from '../src/paryon.ts';
-import { paryonLoanChanges, paryonLoanCreations } from '../src/patterns/index.ts';
+import { PUSD_CATEGORIES, STABILITY_POOL_CATEGORIES, loanDebt, loanEvent, stakingReceipt } from '../src/paryon.ts';
+import { paryonLoanChanges, paryonLoanCreations, paryonRedemptions, paryonStaking } from '../src/patterns/index.ts';
 import type { ChainAccess } from '../src/types.ts';
 
 // Made-up transactions in the layout the Paryon contracts enforce.
@@ -75,6 +75,7 @@ function fakeChain(txs: Record<string, TransactionBCH>) {
       if (!tx) throw new Error(`unexpected fetch of ${txid}`);
       return tx;
     },
+    block: async () => ({ height: 940000, timestamp: 1690000000 }),
     addressHistory: async () => [],
     prefetch: async () => {},
     memo: async (_key, compute) => compute(),
@@ -154,14 +155,13 @@ test('full repayment closes the loan and returns the collateral', async () => {
     input_index: 1,
     loan_id: LOAN_ID,
     token_category: PUSD_CATEGORY,
-    repaid_token_amount: 10000000n,
+    event: 'manage',
     debt_before: 10000000n,
     debt_after: 0n,
     collateral_before_bch: '410.00000000',
     collateral_after_bch: '0.00000000',
     closed: 'true',
     previous_txid: BORROW,
-    previous_event: 'borrow',
   });
   assert.deepEqual(warnings, []);
   assert.deepEqual(await paryonLoanCreations.match(context('c1'.repeat(32), tx, txs), chain), []);
@@ -174,9 +174,10 @@ test('partial repayment with collateral taken out keeps the loan open', async ()
   const { chain, warnings } = fakeChain(txs);
   const rows = await paryonLoanChanges.match(context('c2'.repeat(32), partial, txs), chain);
   const row = rows[0]!;
+  assert.equal(rows.length, 1);
   assert.deepEqual(
-    [row.repaid_token_amount, row.debt_before, row.debt_after, row.collateral_before_bch, row.collateral_after_bch, row.closed],
-    [4000000n, 10000000n, 6000000n, '410.00000000', '300.00000000', 'false'],
+    [row.event, row.debt_before, row.debt_after, row.collateral_before_bch, row.collateral_after_bch, row.closed],
+    ['manage', 10000000n, 6000000n, '410.00000000', '300.00000000', 'false'],
   );
   assert.deepEqual(warnings, []);
 });
@@ -187,26 +188,64 @@ test('a change after an earlier change by the owner is linked to it', async () =
   const { chain, warnings } = fakeChain(txs);
   const close = managed([price(), fn('02'), burn(6000000n), nft(PUSD_CATEGORY, 'mutable', '', 0n), out(30000000000n)], [PARTIAL, 1]);
   const rows = await paryonLoanChanges.match(context('c3'.repeat(32), close, txs), chain);
-  assert.deepEqual(
-    [rows[0]!.previous_txid, rows[0]!.previous_event, rows[0]!.debt_before, rows[0]!.closed],
-    [PARTIAL, 'manage', 6000000n, 'true'],
-  );
+  // The earlier change has a row of its own (from its own transaction), so only one row here.
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0]!.previous_txid, rows[0]!.debt_before, rows[0]!.closed], [PARTIAL, 6000000n, 'true']);
   assert.deepEqual(warnings, []);
 });
 
-test('interest taken by others before a change is named and warned about', async () => {
+test('what others did to the loan since the owner last touched it is listed first, in order', async () => {
   const INTEREST = 'd7'.repeat(32);
-  // payInterest: the loan is recreated at output 1 with less collateral.
-  const interest = spend([], [price(), loan(40900000000n, 10000000n), sidecar(), fn('07'), out(100000000n, contract)]);
-  const txs = { ...helpers, [INTEREST]: interest };
+  const START = 'd4'.repeat(32);
+  const REDEEM = 'd3'.repeat(32);
+  // payInterest keeps the loan at index 1, startRedemption at 1, redeem at 0.
+  const interest = spend(
+    [
+      ['e0'.repeat(32), 0],
+      [BORROW, 2],
+    ],
+    [price(), loan(40900000000n, 10000000n), sidecar(), fn('07'), out(100000000n, contract)],
+  );
+  const start = spend(
+    [
+      ['e0'.repeat(32), 0],
+      [INTEREST, 1],
+    ],
+    [price(), loan(40900000000n, 10000000n), sidecar(), fn('04')],
+  );
+  const redeem = spend([[START, 1]], [loan(30900000000n, 6000000n), sidecar(), fn('03'), burn(4000000n)]);
+  const txs = { ...helpers, [BORROW]: borrowTx, [INTEREST]: interest, [START]: start, [REDEEM]: redeem };
   const { chain, warnings } = fakeChain(txs);
-  const close = managed([price(), fn('02'), burn(10000000n), nft(PUSD_CATEGORY, 'mutable', '', 0n), out(40900000000n)], [INTEREST, 1]);
-  const rows = await paryonLoanChanges.match(context('c4'.repeat(32), close, { ...txs, [BORROW]: borrowTx }), chain);
-  assert.deepEqual([rows[0]!.previous_event, rows[0]!.collateral_before_bch], ['payInterest', '409.00000000']);
+  const close = managed([price(), fn('02'), burn(6000000n), nft(PUSD_CATEGORY, 'mutable', '', 0n), out(30900000000n)], [REDEEM, 0]);
+  const rows = await paryonLoanChanges.match(context('c4'.repeat(32), close, txs), chain);
+  assert.deepEqual(
+    rows.map((row) => [row.event, row.txid, row.previous_txid, row.debt_before, row.debt_after, row.collateral_before_bch, row.collateral_after_bch, row.closed]),
+    [
+      ['payInterest', INTEREST, BORROW, 10000000n, 10000000n, '410.00000000', '409.00000000', 'false'],
+      ['startRedemption', START, INTEREST, 10000000n, 10000000n, '409.00000000', '409.00000000', 'false'],
+      ['redeem', REDEEM, START, 10000000n, 6000000n, '409.00000000', '309.00000000', 'false'],
+      ['manage', 'c4'.repeat(32), REDEEM, 6000000n, 0n, '309.00000000', '0.00000000', 'true'],
+    ],
+  );
+  // Rows of other people's transactions carry that transaction's block and no fee.
+  assert.deepEqual([rows[0]!.height, rows[0]!.timestamp, rows[0]!.tx_fee_bch], [940000, '2023-07-22T04:26:40.000Z', null]);
+  assert.equal(rows[3]!.height, 950000);
+  for (const row of rows) assert.deepEqual(Object.keys(row), [...paryonLoanChanges.columns]);
+  assert.deepEqual(warnings, []);
+});
+
+test('a history that cannot be followed back is warned about', async () => {
+  const ODD = 'dd'.repeat(32);
+  // The loan sits at output 1 but nothing says how it got there.
+  const txs = { ...helpers, [BORROW]: borrowTx, [ODD]: spend([[BORROW, 2]], [price(), loan(41000000000n, 10000000n), sidecar()]) };
+  const { chain, warnings } = fakeChain(txs);
+  const close = managed([price(), fn('02'), burn(10000000n), nft(PUSD_CATEGORY, 'mutable', '', 0n), out(1n)], [ODD, 1]);
+  const rows = await paryonLoanChanges.match(context('c7'.repeat(32), close, txs), chain);
+  assert.deepEqual(rows.map((row) => row.event), ['manage']);
   assert.equal(warnings.length, 1);
 });
 
-test('other loan functions in a wallet transaction are warned about, an interest rate change is not', async () => {
+test('loan functions other than manage give no row from their own transaction', async () => {
   const txs = { [BORROW]: borrowTx, ['e3'.repeat(32)]: spend([], [fn('03')]), ['e8'.repeat(32)]: spend([], [fn('08')]) };
   const other = (code: string) =>
     spend(
@@ -219,10 +258,196 @@ test('other loan functions in a wallet transaction are warned about, an interest
     );
   const { chain, warnings } = fakeChain(txs);
   assert.deepEqual(await paryonLoanChanges.match(context('c5'.repeat(32), other('8'), txs), chain), []);
-  assert.deepEqual(warnings, []);
   assert.deepEqual(await paryonLoanChanges.match(context('c6'.repeat(32), other('3'), txs), chain), []);
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0]!, /redeem/);
+  assert.deepEqual(warnings, []);
+});
+
+// Redemption of someone else's loan by the wallet.
+const REDEEMER = '5e'.repeat(32);
+const START_TX = 'f4'.repeat(32);
+const owners = new Map([['76a914' + '11'.repeat(20) + '88ac', { wallet: 'w', chain: 0, index: 0, address: 'a' }]]);
+const startTx = spend(
+  [],
+  [
+    price(),
+    loan(609997000n, 125000n),
+    sidecar(),
+    fn('04'),
+    nft(REDEEMER, 'minting', ''),
+    nft(REDEEMER, 'mutable', `${'00'.repeat(32)}48e801000000`, 5000n),
+    nft(REDEEMER, 'none', `${'11'.repeat(20)}f26c0000`),
+    pusd(125000n, contract),
+  ],
+);
+const finish = (from: [string, number], outputs: Output[]) =>
+  spend(
+    [
+      [from[0], 1],
+      [from[0], 2],
+      ['e3'.repeat(32), 0],
+      from,
+      [START_TX, 6],
+      [START_TX, 7],
+    ],
+    outputs,
+  );
+const redeemFn = { ['e3'.repeat(32)]: spend([], [fn('03')]) };
+
+test('redemption finished: PUSD burned, BCH paid out, linked to its start', async () => {
+  const txs = { ...redeemFn, [START_TX]: startTx };
+  const { chain, warnings } = fakeChain(txs);
+  const tx = finish([START_TX, 5], [loan(161807685n, 0n), sidecar(), fn('03'), burn(125000n), out(448189315n), out(5402n)]);
+  const ctx = buildContext('f3'.repeat(32), tx, block, new Map(Object.entries(txs)), owners);
+  const rows = await paryonRedemptions.match(ctx, chain);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(Object.keys(rows[0]!), [...paryonRedemptions.columns]);
+  const { height, timestamp, tx_fee_bch, ...rest } = rows[0]!;
+  assert.deepEqual(rest, {
+    txid: 'f3'.repeat(32),
+    wallet_name: 'w',
+    loan_id: LOAN_ID,
+    token_category: PUSD_CATEGORY,
+    token_amount: 125000n,
+    redeemed_token_amount: 125000n,
+    returned_token_amount: 0n,
+    bch: '4.48189315',
+    start_txid: START_TX,
+    swaps: 0,
+  });
+  assert.deepEqual(warnings, []);
+  // The redeemer does not own the loan: no loan rows.
+  assert.deepEqual(await paryonLoanChanges.match(ctx, chain), []);
+});
+
+test('redemption: partly redeemed after a swap to another loan, the rest comes back', async () => {
+  const SWAP = 'f6'.repeat(32);
+  // A swap spends the redemption at input 3 and recreates it at output 3.
+  const swap = spend(
+    [
+      ['00'.repeat(32), 0],
+      ['00'.repeat(32), 1],
+      ['00'.repeat(32), 2],
+      [START_TX, 5],
+    ],
+    [loan(1n, 1n), sidecar(), fn('06'), nft(REDEEMER, 'mutable', `${'00'.repeat(32)}48e801000000`, 5000n)],
+  );
+  const txs = { ...redeemFn, [START_TX]: startTx, [SWAP]: swap };
+  const { chain, warnings } = fakeChain(txs);
+  const tx = finish([SWAP, 3], [loan(1n, 0n), sidecar(), fn('03'), burn(100000n), out(358551452n), pusd(25000n)]);
+  // Input 0 and 1 must resolve to the loan and its sidecar.
+  const parents = new Map(Object.entries({ ...txs, [SWAP]: { ...swap, outputs: [swap.outputs[0]!, loan(9n, 100000n), sidecar(), swap.outputs[3]!] } }));
+  const rows = await paryonRedemptions.match(buildContext('f7'.repeat(32), tx, block, parents, owners), chain);
+  assert.deepEqual(
+    [rows[0]!.token_amount, rows[0]!.redeemed_token_amount, rows[0]!.returned_token_amount, rows[0]!.start_txid, rows[0]!.swaps],
+    [125000n, 100000n, 25000n, START_TX, 1],
+  );
+  assert.deepEqual(warnings, []);
+});
+
+test("someone else's redemption is not the wallet's", async () => {
+  const txs = { ...redeemFn, [START_TX]: startTx };
+  const { chain, warnings } = fakeChain(txs);
+  const tx = finish([START_TX, 5], [loan(161807685n, 0n), sidecar(), fn('03'), burn(125000n), out(448189315n, contract)]);
+  assert.deepEqual(await paryonRedemptions.match(buildContext('f8'.repeat(32), tx, block, new Map(Object.entries(txs)), owners), chain), []);
+  assert.deepEqual(warnings, []);
+});
+
+// Staking in the stability pool.
+const POOL = STABILITY_POOL_CATEGORIES[1]!;
+const pool = (sats: bigint) => nft(POOL, 'minting', '0e000000177beb000000177beb00', sats);
+const poolFn = (code: string) => nft(POOL, 'none', code);
+const receipt = (commitment: string) => ({ ...nft(POOL, 'none', commitment), lockingBytecode: wallet });
+const staking = (tx: TransactionBCH, parents: Record<string, TransactionBCH>) =>
+  paryonStaking.match(buildContext('5a'.repeat(32), tx, block, new Map(Object.entries(parents)), owners), fakeChain({}).chain);
+const P = '50'.repeat(32);
+
+test('staking receipt: epoch and amount, also with a sign byte or no amount', () => {
+  assert.deepEqual(stakingReceipt(receipt('01000000404b4c')), { epoch: 1, amount: 5000000n });
+  assert.deepEqual(stakingReceipt(receipt('0e000000ffff00')), { epoch: 14, amount: 65535n });
+  assert.deepEqual(stakingReceipt(receipt('02000000')), { epoch: 2, amount: 0n });
+  assert.equal(stakingReceipt(poolFn('04')), undefined);
+  assert.equal(stakingReceipt(nft(LOAN_ID, 'none', '01000000404b4c')), undefined);
+});
+
+test('stake: PUSD paid into the pool for a receipt', async () => {
+  const parents = { [P]: spend([], [pool(5700n), pusd(10000n, contract), poolFn('01')]) };
+  const tx = spend(
+    [
+      [P, 0],
+      [P, 1],
+      [P, 2],
+    ],
+    [pool(5700n), pusd(5010000n, contract), poolFn('01'), receipt('01000000404b4c'), pusd(5000000n), out(1n)],
+  );
+  const rows = await staking(tx, parents);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(Object.keys(rows[0]!), [...paryonStaking.columns]);
+  const { txid, height, timestamp, tx_fee_bch, ...rest } = rows[0]!;
+  assert.deepEqual(rest, {
+    wallet_name: 'w',
+    event: 'stake',
+    token_category: PUSD_CATEGORY,
+    staked_before: 0n,
+    staked_after: 5000000n,
+    returned_token_amount: 0n,
+    bch: '0.00000000',
+    epoch: 1,
+    previous_txid: null,
+  });
+});
+
+test('claim: earnings are what the payout contract loses, not the size of the output', async () => {
+  const STAKE = '51'.repeat(32);
+  const payout = (sats: bigint) => nft(POOL, 'minting', '0100000065b59800000065b598000000e53e1004', sats);
+  const parents = { [P]: spend([], [payout(58698228n)]), [STAKE]: spend([], [receipt('01000000404b4c'), out(7499999000n)]) };
+  const tx = spend(
+    [
+      [P, 0],
+      [STAKE, 0],
+      [STAKE, 1],
+    ],
+    [payout(24638396n), receipt('020000003c4e3f'), out(7534057832n)],
+  );
+  const rows = await staking(tx, parents);
+  assert.deepEqual(
+    [rows[0]!.event, rows[0]!.staked_before, rows[0]!.staked_after, rows[0]!.bch, rows[0]!.epoch, rows[0]!.previous_txid],
+    ['claim', 5000000n, 4148796n, '0.34059832', 1, STAKE],
+  );
+});
+
+test('unstake: PUSD back plus the earnings of the running epoch', async () => {
+  const CLAIM = '52'.repeat(32);
+  const parents = {
+    [P]: spend([], [pool(18938361n), pusd(15452471n, contract), poolFn('04')]),
+    [CLAIM]: spend([], [out(1n), receipt('0e0000003c4e3f')]),
+  };
+  const tx = spend(
+    [
+      [P, 0],
+      [P, 1],
+      [P, 2],
+      [CLAIM, 1],
+    ],
+    [pool(13847327n), pusd(11303675n, contract), poolFn('04'), pusd(4148796n), out(5091034n)],
+  );
+  const rows = await staking(tx, parents);
+  assert.deepEqual(
+    [rows[0]!.event, rows[0]!.staked_before, rows[0]!.staked_after, rows[0]!.returned_token_amount, rows[0]!.bch, rows[0]!.previous_txid],
+    ['unstake', 4148796n, 0n, 4148796n, '0.05091034', CLAIM],
+  );
+});
+
+test("someone else's stake in a transaction the wallet only pays for gives no row", async () => {
+  const parents = { [P]: spend([], [pool(5700n), pusd(10000n, contract), poolFn('01')]) };
+  const tx = spend(
+    [
+      [P, 0],
+      [P, 1],
+      [P, 2],
+    ],
+    [pool(5700n), pusd(5010000n, contract), poolFn('01'), nft(POOL, 'none', '01000000404b4c')],
+  );
+  assert.deepEqual(await staking(tx, parents), []);
 });
 
 // The real example transactions. Inputs that come from other people's transactions are stood in for.
@@ -266,9 +491,9 @@ test('fixtures: loan creation and its full repayment', async () => {
   assert.equal(repaid.length, 1);
   const row = repaid[0]!;
   assert.deepEqual(
-    [row.input_index, row.loan_id, row.repaid_token_amount, row.debt_after, row.collateral_before_bch, row.closed],
-    [1, KEY_CATEGORY, 10000000n, 0n, '410.00000000', 'true'],
+    [row.event, row.input_index, row.loan_id, row.debt_before, row.debt_after, row.collateral_before_bch, row.closed],
+    ['manage', 1, KEY_CATEGORY, 10000000n, 0n, '410.00000000', 'true'],
   );
-  assert.deepEqual([row.previous_txid, row.previous_event], [CREATE, 'borrow']);
+  assert.equal(row.previous_txid, CREATE);
   assert.deepEqual(warnings, []);
 });

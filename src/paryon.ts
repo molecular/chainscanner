@@ -85,3 +85,52 @@ export function loanEvent(outputs: readonly TokenOutput[], vout: number): string
   if (code !== undefined) return LOAN_FUNCTIONS[code] ?? `function-0x${code.toString(16).padStart(2, '0')}`;
   return isBorrowingContract(outputs[0]) ? 'borrow' : undefined;
 }
+
+/**
+ * Stability pool token categories, one per deployment (same order as PUSD_CATEGORIES).
+ * PUSD staked in the pool is represented by a "staking receipt": an immutable NFT of
+ * this category held by the staker, with commitment `epoch (4 bytes) + staked amount`.
+ * The pool itself and the per-epoch Payout contracts carry minting NFTs of the category.
+ */
+export const STABILITY_POOL_CATEGORIES: readonly string[] = [
+  '7708645a7f30e97003573d9322202960a560a87527bef3666a30044a0dfdfa81',
+  '2c84477f62c39c9062d495c499997cc1e5746249e3f5cd7262ecb0badb0d4c8a',
+];
+
+const isPool = (output: TokenOutput | undefined) =>
+  output?.token !== undefined && STABILITY_POOL_CATEGORIES.includes(binToHex(output.token.category));
+
+/** True for the stability pool and for Payout contracts (minting NFT of the pool category). */
+export const isPoolContract = (output: TokenOutput | undefined): boolean =>
+  isPool(output) && output!.token!.nft?.capability === 'minting';
+
+/** The function byte if `output` is a stability pool function NFT (0x01 add, 0x04 withdraw). */
+export function poolFunction(output: TokenOutput | undefined): number | undefined {
+  const nft = isPool(output) ? output!.token!.nft : undefined;
+  return nft?.capability === 'none' && nft.commitment.length === 1 ? nft.commitment[0] : undefined;
+}
+
+/** PUSD amount on an output without NFT, e.g. the pool's token sidecar or a payment. */
+export const pusdAmount = (output: TokenOutput | undefined): bigint | undefined =>
+  isPusd(output) && !output!.token!.nft ? output!.token!.amount : undefined;
+
+export interface StakingReceipt {
+  epoch: number;
+  /** Staked PUSD in base units. */
+  amount: bigint;
+}
+
+/** The staking receipt on `output`, if it holds one. */
+export function stakingReceipt(output: TokenOutput | undefined): StakingReceipt | undefined {
+  const nft = isPool(output) ? output!.token!.nft : undefined;
+  // Function NFTs have one byte; a receipt has the epoch and at least an empty amount.
+  if (nft?.capability !== 'none' || nft.commitment.length < 4) return undefined;
+  const epoch = new DataView(nft.commitment.buffer, nft.commitment.byteOffset, 4).getUint32(0, true);
+  // The amount is a script number: little-endian, the top bit of the last byte is the sign.
+  const bytes = nft.commitment.subarray(4);
+  const magnitude = bytes.reduceRight(
+    (value, byte, i) => (value << 8n) | BigInt(i === bytes.length - 1 ? byte & 0x7f : byte),
+    0n,
+  );
+  return { epoch, amount: magnitude };
+}
