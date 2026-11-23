@@ -1,5 +1,6 @@
 import { cauldron, guanaco } from '../pools.ts';
 import type { Pattern } from '../types.ts';
+import { anyHedge } from './anyhedge.ts';
 import { paryonLoanChanges } from './paryon-loan-changes.ts';
 import { paryonLoanCreations } from './paryon-loan-creations.ts';
 import { paryonRedemptions } from './paryon-redemptions.ts';
@@ -17,7 +18,7 @@ export const poolWithdrawalsPattern = poolWithdrawals(dexes);
 export const poolSwaps = swaps(dexes);
 
 /** Every transaction is run through each of these. */
-export { bchTransfers, paryonLoanChanges, paryonLoanCreations, paryonRedemptions, paryonStaking, tokenGenesis, tokenTransfers, unaccounted };
+export { anyHedge, bchTransfers, paryonLoanChanges, paryonLoanCreations, paryonRedemptions, paryonStaking, tokenGenesis, tokenTransfers, unaccounted };
 
 export const patterns: readonly Pattern[] = [
   poolCreationsPattern,
@@ -27,6 +28,7 @@ export const patterns: readonly Pattern[] = [
   paryonLoanChanges,
   paryonRedemptions,
   paryonStaking,
+  anyHedge,
   bchTransfers,
   tokenTransfers,
   tokenGenesis,

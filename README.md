@@ -15,6 +15,7 @@ Patterns so far:
 | `paryon-loan-changes.csv` | change to a ParyonUSD loan, by its owner or by others, from creation to close |
 | `paryon-redemptions.csv` | ParyonUSD redemption of someone else's loan: started (PUSD locked), finished (BCH paid out) |
 | `paryon-staking.csv` | ParyonUSD stability pool: PUSD staked, yield claimed, PUSD unstaked |
+| `anyhedge.csv` | AnyHedge contract (v0.11, v0.12) funded by or settled to a scanned wallet |
 | `bch-transfers.csv` | wallet whose BCH balance changed in a plain transfer |
 | `token-transfers.csv` | wallet and token in a plain CashToken transfer |
 | `token-genesis.csv` | token category created by a scanned wallet |
@@ -137,6 +138,16 @@ point at `chainscanner/src/types.ts`.
   `other_addresses` where the rest went, `bcmr_uri` the metadata location if announced.
   The transaction's BCH is in `bch-transfers.csv`, other tokens it moves in
   `token-transfers.csv`; the new tokens themselves are not in `token-transfers.csv`.
+
+- `anyhedge.csv` has a `settlement` row when a contract pays out to a scanned wallet and a
+  `funding` row when a wallet paid into the contract itself; both name `funding_txid`
+  and `settlement_txid`. `bch_delta` is the wallets' balance change in that transaction,
+  `side` is `short` or `long`, `settlement_type` is `maturation`, `liquidation` or
+  `mutual`. A contract is recognised by its code when it is spent, so the funding row
+  appears only after settlement; until then the funding is in `unaccounted.csv`. If the
+  wallet paid a service that funds the contract on its behalf, that payment is a plain
+  transfer and there is no funding row. Contracts older than v0.11 are not recognised;
+  their payouts show up as plain receives.
 
 ## Development
 
