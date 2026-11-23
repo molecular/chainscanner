@@ -31,28 +31,59 @@ export const emptyStats = (): ScanStats => ({
   txFromCache: 0,
 });
 
-export type TxSource = (txid: string) => Promise<TransactionBCH>;
+/** Decoded transactions kept in memory; older ones are read from disk again when needed. */
+const TX_MEMORY_LIMIT = 2000;
 
-/** Decoded transactions by txid: from memory, else from disk, else from the server. */
+/** Parallel requests while prefetching. The server answers them over one connection. */
+const PREFETCH_CONCURRENCY = 32;
+
+export interface TxSource {
+  /** A decoded transaction: from memory, else from disk, else from the server. */
+  transaction(txid: string): Promise<TransactionBCH>;
+  /** Make sure the transactions are in the disk cache, fetching the missing ones in parallel. */
+  prefetch(txids: readonly string[]): Promise<void>;
+}
+
 export function createTxSource(electrum: Electrum, cache: Cache, stats: ScanStats): TxSource {
-  const pending = new Map<string, Promise<TransactionBCH>>();
-  return (txid) => {
-    let promise = pending.get(txid);
+  // Insertion order doubles as age: a hit moves the entry to the end, the front is evicted.
+  const recent = new Map<string, Promise<TransactionBCH>>();
+  const downloads = new Map<string, Promise<string>>();
+  const download = (txid: string): Promise<string> => {
+    let promise = downloads.get(txid);
     if (!promise) {
       promise = (async () => {
-        let hex = await cache.getTx(txid);
-        if (hex === undefined) {
-          hex = await electrum.transaction(txid);
-          await cache.putTx(txid, hex);
-          stats.txFetched++;
-        } else {
-          stats.txFromCache++;
-        }
-        return decodeTx(hex);
-      })();
-      pending.set(txid, promise);
+        const hex = await electrum.transaction(txid);
+        await cache.putTx(txid, hex);
+        stats.txFetched++;
+        return hex;
+      })().finally(() => downloads.delete(txid));
+      downloads.set(txid, promise);
     }
     return promise;
+  };
+  return {
+    transaction(txid) {
+      let promise = recent.get(txid);
+      if (promise) {
+        recent.delete(txid);
+      } else {
+        promise = (async () => {
+          const cached = await cache.getTx(txid);
+          if (cached !== undefined) stats.txFromCache++;
+          return decodeTx(cached ?? (await download(txid)));
+        })();
+        // A failed load must not be remembered as the transaction.
+        promise.catch(() => recent.delete(txid));
+        if (recent.size >= TX_MEMORY_LIMIT) recent.delete(recent.keys().next().value!);
+      }
+      recent.set(txid, promise);
+      return promise;
+    },
+    async prefetch(txids) {
+      await mapLimit([...new Set(txids)], PREFETCH_CONCURRENCY, async (txid) => {
+        if (!(await cache.hasTx(txid))) await download(txid);
+      });
+    },
   };
 }
 
@@ -84,7 +115,7 @@ export async function* scanTransactions(
   entries: readonly XpubEntry[],
   electrum: Electrum,
   cache: Cache,
-  transaction: TxSource,
+  { transaction }: TxSource,
   options: ScanOptions,
   stats: ScanStats,
 ): AsyncGenerator<TxContext, ScanStats> {

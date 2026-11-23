@@ -46,8 +46,11 @@ node src/cli.ts
 ```
 
 Progress is printed to stderr. The CSV files are written to `out/` and rewritten in
-full on every run. Raw transactions and block headers are cached in `.cache/`, so
-later runs are much faster.
+full on every run. Raw transactions, block headers and the creation found for each
+withdrawn pool are cached in `.cache/`, so later runs are much faster. The first run
+after a wallet withdrew a heavily traded pool takes a while and fills the cache with
+every trade of that pool (roughly 10 MB per 1000 trades). The cache can be deleted at
+any time; it is rebuilt from the server.
 
 ### Config outside the repository
 

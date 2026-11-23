@@ -3,7 +3,7 @@ import { connect } from './electrum.ts';
 import { patterns as allPatterns } from './patterns/index.ts';
 import { createTxSource, emptyStats, scanTransactions } from './scanner.ts';
 import type { ScanStats } from './scanner.ts';
-import type { Config, Pattern, Row } from './types.ts';
+import type { ChainAccess, Config, Pattern, Row } from './types.ts';
 import { loadXpubs } from './xpubs.ts';
 
 export { loadConfig } from './config.ts';
@@ -31,10 +31,22 @@ export async function scan(
   const log = options.log ?? (() => {});
   const electrum = await connect(config.server);
   try {
-    const transaction = createTxSource(electrum, cache, stats);
-    const chain = { transaction, warn: (message: string) => log(`warning: ${message}`) };
+    const source = createTxSource(electrum, cache, stats);
+    const chain: ChainAccess = {
+      transaction: source.transaction,
+      prefetch: source.prefetch,
+      addressHistory: async (address) => (await electrum.history(address)).map((entry) => entry.txid),
+      async memo<T>(key: string, compute: () => Promise<T | undefined>) {
+        const stored = await cache.getMemo(key);
+        if (stored !== undefined) return JSON.parse(stored) as T;
+        const value = await compute();
+        if (value !== undefined) await cache.putMemo(key, JSON.stringify(value));
+        return value;
+      },
+      warn: (message) => log(`warning: ${message}`),
+    };
     const scanOptions = { gapLimit: config.gapLimit, concurrency: config.concurrency, log };
-    for await (const ctx of scanTransactions(entries, electrum, cache, transaction, scanOptions, stats)) {
+    for await (const ctx of scanTransactions(entries, electrum, cache, source, scanOptions, stats)) {
       for (const pattern of patterns) rows.get(pattern.name)!.push(...(await pattern.match(ctx, chain)));
     }
   } finally {

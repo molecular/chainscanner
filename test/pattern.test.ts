@@ -23,18 +23,31 @@ const block = { height: 900000, timestamp: 1700000000 };
 const context = (hex: string, txid: string, parents = new Map<string, TransactionBCH>()) =>
   buildContext(txid, decodeTx(hex), block, parents, new Map());
 
-/** Chain access backed by a fixed set of transactions; collects warnings. */
+/** Chain access backed by a fixed set of transactions; collects warnings and records what was asked for. */
 function fakeChain(txs: Record<string, TransactionBCH> = {}) {
   const warnings: string[] = [];
+  const fetched: string[] = [];
+  const prefetched: string[][] = [];
+  const memos = new Map<string, string>();
   const chain: ChainAccess = {
     async transaction(txid) {
       const tx = txs[txid];
       if (!tx) throw new Error(`unexpected fetch of ${txid}`);
+      fetched.push(txid);
       return tx;
+    },
+    addressHistory: async () => Object.keys(txs),
+    prefetch: async (txids) => void prefetched.push([...txids]),
+    async memo<T>(key: string, compute: () => Promise<T | undefined>) {
+      const stored = memos.get(key);
+      if (stored !== undefined) return JSON.parse(stored) as T;
+      const value = await compute();
+      if (value !== undefined) memos.set(key, JSON.stringify(value));
+      return value;
     },
     warn: (message) => void warnings.push(message),
   };
-  return { chain, warnings };
+  return { chain, warnings, fetched, prefetched, memos };
 }
 
 /** A trade: spends the pool at `from` through the contract's trade branch and recreates it at output 0. */
@@ -162,6 +175,47 @@ test('pool withdrawal: a trail that does not end in a creation is reported, not 
   assert.equal(rows[0]!.creation_txid, null);
   assert.equal(rows[0]!.creation_vout, null);
   assert.equal(warnings.length, 1);
+});
+
+test('pool withdrawal: a found creation is stored and the trail not walked again', async () => {
+  const lastTrade = '4a2c3b017d10897cd8a899435eecea2d224203dad829f9d77f7423a2cb9d97ca';
+  const txs = { [CREATION]: decodeTx(creationHex), [lastTrade]: trade({ txid: CREATION, vout: 1 }, 1821390124n, 2558486617n) };
+  const { chain, fetched, prefetched, memos } = fakeChain(txs);
+  const ctx = context(withdrawalHex, WITHDRAWAL, new Map(Object.entries(txs)));
+  const first = await cauldronPoolWithdrawals.match(ctx, chain);
+  assert.deepEqual(fetched, [lastTrade, CREATION]);
+  assert.deepEqual([...memos.keys()], [`cauldron-pool-origin.${lastTrade}-0`]);
+  assert.deepEqual(await cauldronPoolWithdrawals.match(ctx, chain), first);
+  assert.equal(fetched.length, 2);
+  // A short trail is not worth a bulk download.
+  assert.deepEqual(prefetched, []);
+});
+
+test('pool withdrawal: an unresolved trail is not stored', async () => {
+  const lastTrade = '4a2c3b017d10897cd8a899435eecea2d224203dad829f9d77f7423a2cb9d97ca';
+  const funding = trade({ txid: 'cc'.repeat(32), vout: 0 }, 1n, 1n);
+  funding.inputs[0]!.unlockingBytecode = hexToBin('00');
+  const txs = { ['bb'.repeat(32)]: funding, [lastTrade]: trade({ txid: 'bb'.repeat(32), vout: 0 }, 1821390124n, 2558486617n) };
+  const { chain, memos } = fakeChain(txs);
+  await cauldronPoolWithdrawals.match(context(withdrawalHex, WITHDRAWAL, new Map(Object.entries(txs))), chain);
+  assert.equal(memos.size, 0);
+});
+
+test('pool withdrawal: a long trail is downloaded in bulk, once', async () => {
+  const lastTrade = '4a2c3b017d10897cd8a899435eecea2d224203dad829f9d77f7423a2cb9d97ca';
+  const id = (n: number) => n.toString(16).padStart(64, '0');
+  const txs: Record<string, TransactionBCH> = { [CREATION]: decodeTx(creationHex) };
+  const TRADES = 120;
+  for (let n = 1; n < TRADES; n++) {
+    txs[id(n)] = trade(n === 1 ? { txid: CREATION, vout: 1 } : { txid: id(n - 1), vout: 0 }, 3000000000n, 1540000000n);
+  }
+  txs[lastTrade] = trade({ txid: id(TRADES - 1), vout: 0 }, 1821390124n, 2558486617n);
+  const { chain, prefetched } = fakeChain(txs);
+  const rows = await cauldronPoolWithdrawals.match(context(withdrawalHex, WITHDRAWAL, new Map(Object.entries(txs))), chain);
+  assert.equal(rows[0]!.creation_txid, CREATION);
+  assert.equal(rows[0]!.trades_since_creation, TRADES);
+  assert.equal(prefetched.length, 1);
+  assert.equal(prefetched[0]!.length, Object.keys(txs).length);
 });
 
 test('a trade of a pool is not a withdrawal', async () => {

@@ -13,12 +13,26 @@ interface PoolOrigin {
 }
 
 /**
+ * A trail this long is worth downloading in bulk: asking the server for one trade
+ * after the other takes minutes for a pool with thousands of trades.
+ */
+const PREFETCH_AFTER_TRADES = 50;
+
+/**
  * Follow a pool output back to the transaction that created it. Every trade spends
  * the pool and recreates it at the output with the same index as the input, so the
  * trail is: output n of a trade <- input n of that trade <- output of the previous one.
  */
-async function findCreation(txid: string, vout: number, ownerPkh: string, chain: ChainAccess): Promise<PoolOrigin> {
+async function findCreation(
+  txid: string,
+  vout: number,
+  ownerPkh: string,
+  poolAddress: string,
+  chain: ChainAccess,
+): Promise<PoolOrigin> {
   for (let trades = 0; ; trades++) {
+    // Every transaction on the trail pays to the pool address, so its history has them all.
+    if (trades === PREFETCH_AFTER_TRADES) await chain.prefetch(await chain.addressHistory(poolAddress));
     const tx = await chain.transaction(txid);
     const input = tx.inputs[vout];
     const spend = input && parsePoolSpend(input.unlockingBytecode);
@@ -69,14 +83,23 @@ export const cauldronPoolWithdrawals: Pattern = {
     });
     const rows = [];
     for (const { input, prevout, ownerPkh } of withdrawals) {
-      const origin = await findCreation(input.outpointTxid, input.outpointIndex, ownerPkh, chain);
+      const poolAddress = cashAddress(prevout.lockingBytecode);
+      // Where an output came from follows from its txid alone, so a trail that was
+      // followed to a creation once is stored and never walked again.
+      let walked: PoolOrigin | undefined;
+      const key = `cauldron-pool-origin.${input.outpointTxid}-${input.outpointIndex}`;
+      const stored = await chain.memo<PoolOrigin>(key, async () => {
+        walked = await findCreation(input.outpointTxid, input.outpointIndex, ownerPkh, poolAddress, chain);
+        return walked.txid === undefined ? undefined : walked;
+      });
+      const origin: PoolOrigin = stored ?? walked ?? { trades: 0 };
       rows.push({
         txid: ctx.txid,
         height: ctx.height,
         timestamp: isoTime(ctx.timestamp),
         wallet_name: ctx.wallets.join('+'),
         input_index: input.index,
-        pool_address: cashAddress(prevout.lockingBytecode),
+        pool_address: poolAddress,
         owner_pkh: ownerPkh,
         bch: bch(prevout.valueSatoshis),
         token_category: prevout.token ? binToHex(prevout.token.category) : null,

@@ -77,6 +77,20 @@ export type Row = Record<string, Cell>;
 export interface ChainAccess {
   /** Any transaction by txid (cached on disk). */
   transaction(txid: string): Promise<TransactionBCH>;
+  /** Txids of every transaction that pays to or spends from the address. */
+  addressHistory(address: string): Promise<string[]>;
+  /**
+   * Download the given transactions into the cache, many at a time. Worth calling
+   * before reading a long chain of transactions one after the other.
+   */
+  prefetch(txids: readonly string[]): Promise<void>;
+  /**
+   * The stored result for `key`, or else the result of `compute`, which is then
+   * stored on disk for good if it is not undefined. Only for results that can never
+   * change, i.e. that follow from transaction contents alone. `key` must consist of
+   * letters, digits, `_`, `-` and `.`; values must survive JSON.
+   */
+  memo<T>(key: string, compute: () => Promise<T | undefined>): Promise<T | undefined>;
   warn(message: string): void;
 }
 
