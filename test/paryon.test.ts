@@ -3,11 +3,12 @@ import { test } from 'node:test';
 import { hexToBin } from '@bitauth/libauth';
 import type { Output, TransactionBCH } from '@bitauth/libauth';
 import { buildContext } from '../src/context.ts';
-import { PUSD_CATEGORY, loanDebt, loanEvent } from '../src/paryon.ts';
+import { PUSD_CATEGORIES, loanDebt, loanEvent } from '../src/paryon.ts';
 import { paryonLoanChanges, paryonLoanCreations } from '../src/patterns/index.ts';
 import type { ChainAccess } from '../src/types.ts';
 
 // Made-up transactions in the layout the Paryon contracts enforce.
+const PUSD_CATEGORY = PUSD_CATEGORIES[1]!;
 const LOAN_ID = '1d'.repeat(32);
 const BORROW = 'b0'.repeat(32);
 const block = { height: 950000, timestamp: 1700000000 };

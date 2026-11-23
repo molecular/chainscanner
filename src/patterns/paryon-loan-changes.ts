@@ -1,4 +1,5 @@
-import { LOAN_FUNCTIONS, PUSD_CATEGORY, loanDebt, loanEvent, loanFunction, sidecarLoanId } from '../paryon.ts';
+import { binToHex } from '@bitauth/libauth';
+import { LOAN_FUNCTIONS, loanDebt, loanEvent, loanFunction, sidecarLoanId } from '../paryon.ts';
 import type { Pattern } from '../types.ts';
 import { bch, isoTime } from './util.ts';
 
@@ -75,7 +76,7 @@ export const paryonLoanChanges: Pattern = {
         wallet_name: ctx.wallets.join('+'),
         input_index: input.index,
         loan_id: loanId,
-        token_category: PUSD_CATEGORY,
+        token_category: binToHex(input.prevout.token!.category),
         repaid_token_amount: debtBefore - (debtAfter ?? 0n),
         debt_before: debtBefore,
         debt_after: debtAfter ?? 0n,

@@ -15,9 +15,15 @@ import type { Output } from '@bitauth/libauth';
  * NFT of the PUSD category with a one-byte commitment that says what is being done.
  * The contracts make sure that mutable and minting NFTs of the PUSD category only
  * ever sit on protocol outputs, so the category and capability are enough to
- * recognise them; no contract addresses are needed.
+ * recognise them; no contract addresses are needed. The contracts were deployed more
+ * than once, each time with a token category of its own.
  */
-export const PUSD_CATEGORY = '6c47906ae20adfb3400baf6242802e5c03761f4e90574894d371ca2e8b2c7746';
+export const PUSD_CATEGORIES: readonly string[] = [
+  // The token in use (deployed around block 948600).
+  '2469acc5afa4b10cb5b5c04afb89c3a3ffd61c5da9c01e26d00951cae2a02544',
+  // An earlier deployment of the same contracts, used around blocks 947400 to 948100.
+  '6c47906ae20adfb3400baf6242802e5c03761f4e90574894d371ca2e8b2c7746',
+];
 
 /** Loan functions by the commitment byte of their NFT. */
 export const LOAN_FUNCTIONS: Readonly<Record<number, string>> = {
@@ -34,7 +40,7 @@ export const LOAN_FUNCTIONS: Readonly<Record<number, string>> = {
 type TokenOutput = Pick<Output, 'token'>;
 
 const isPusd = (output: TokenOutput | undefined) =>
-  output?.token !== undefined && binToHex(output.token.category) === PUSD_CATEGORY;
+  output?.token !== undefined && PUSD_CATEGORIES.includes(binToHex(output.token.category));
 
 /**
  * Loan state (27 bytes): 0x01, borrowed amount (6, little-endian), amount being
