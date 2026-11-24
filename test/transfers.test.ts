@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { encodeDataPush, hexToBin } from '@bitauth/libauth';
+import { binToHex, encodeDataPush, hexToBin } from '@bitauth/libauth';
 import type { Output, TransactionBCH } from '@bitauth/libauth';
 import { buildContext } from '../src/context.ts';
+import { spendsIssuanceFund } from '../src/olando.ts';
 import { bchTransfers, poolSwaps, tokenGenesis, tokenTransfers, unaccounted } from '../src/patterns/index.ts';
 import { cauldron, poolLockingBytecode } from '../src/pools.ts';
 import { dropClaimed, groupTiers, matchTiers } from '../src/tiers.ts';
@@ -175,6 +177,29 @@ test('swap that only moves BCH through pools has one row without token', async (
   assert.deepEqual(pick(await poolSwaps.match(ctx, chain), 'bch_delta', 'token_category', 'token_amount', 'tokens_in_tx', 'pools'), [
     ['0.00009000', null, null, 0, 2],
   ]);
+});
+
+// Olando's issuance fund: the real contract code (public, from github.com/mainnet-pat/olando) with made-up parameters.
+const fundCode = readFileSync(new URL('./fixtures/olando-issuance-fund-code.hex', import.meta.url), 'utf8').trim();
+const parameter = binToHex(encodeDataPush(hexToBin(`a914${'5e'.repeat(20)}87`)));
+const fundSpend = (code: string) => hexToBin('00' + binToHex(encodeDataPush(hexToBin(parameter + parameter + code))));
+
+test('swap through the Olando issuance fund: a swap like any other, named in dex', async () => {
+  assert.equal(spendsIssuanceFund(fundSpend(fundCode)), true);
+  assert.equal(spendsIssuanceFund(fundSpend(fundCode.slice(2))), false);
+  assert.equal(spendsIssuanceFund(trade), false);
+  const FUND = hexToBin(`a914${'f0'.repeat(20)}87`);
+  const COUNCIL = hexToBin(`a914${'5e'.repeat(20)}87`);
+  const spent = [out(1000n, FUND, 1000000n, '0011223344556677'), out(1000n, A), out(90000000n, POOL, 1000n), out(5000000n, A)];
+  // 40 bought from the pool, 37 issued by the fund; buyer and council get 38 each.
+  const outputs = [out(1000n, FUND, 999963n, '00112233aabbccdd'), out(1000n, COUNCIL, 38n), out(94000000n, POOL, 960n), out(1000n, A, 38n), out(997000n, A)];
+  const ctx = context(spent, outputs, [fundSpend(fundCode), new Uint8Array(), trade]);
+  assert.deepEqual(pick(await poolSwaps.match(ctx, chain), 'dex', 'bch_delta', 'token_category', 'token_amount', 'pools', 'tx_fee_bch'), [
+    ['cauldron+olando', '-0.04003000', CAT, 38n, 1, '0.00002000'],
+  ]);
+  // The fund counts only as input 0, where its contract puts it.
+  const moved = context([spent[1]!, spent[0]!, spent[2]!, spent[3]!], outputs, [new Uint8Array(), fundSpend(fundCode), trade]);
+  assert.deepEqual(await poolSwaps.match(moved, chain), []);
 });
 
 test('not a swap: no pool, no wallet input, or another party among the inputs', async () => {

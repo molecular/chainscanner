@@ -130,7 +130,9 @@ point at `chainscanner/src/types.ts`.
 - `swaps.csv`: `token_amount` is the change of the wallet's balance of that token.
   `bch_delta` (the wallet's BCH balance change, fee included), `tx_fee_bch`, `pools` and
   `tokens_in_tx` describe the whole transaction and repeat on each of its rows. A swap
-  that only moves BCH through pools has one row without token.
+  that only moves BCH through pools has one row without token. A purchase of OLA through Olando's
+  issuance fund is a swap as well, with `cauldron+olando` in `dex`; the wallet gets 95 % of
+  the tokens that left the pools, the rest and the newly issued tokens go to the council.
 - `bch-transfers.csv` / `token-transfers.csv`: one row per wallet (and token). `bch_delta`
   includes the fee; `tx_fee_bch` is set on the rows of wallets that paid for the
   transaction. A token transfer also has a BCH row for the BCH that travels with the
