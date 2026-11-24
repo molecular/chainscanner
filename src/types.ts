@@ -1,4 +1,5 @@
 import type { Output, TransactionBCH } from '@bitauth/libauth';
+import type { UnspentOutput } from './electrum.ts';
 
 export interface ServerConfig {
   host: string;
@@ -79,8 +80,13 @@ export interface ChainAccess {
   transaction(txid: string): Promise<TransactionBCH>;
   /** The block a transaction is in (height, time in unix seconds), or null while unconfirmed. */
   block(txid: string): Promise<{ height: number; timestamp: number } | null>;
-  /** Txids of every transaction that pays to or spends from the address. */
-  addressHistory(address: string): Promise<string[]>;
+  /**
+   * Txids of every transaction that pays to or spends from the address, oldest first;
+   * with `fromHeight` only those from that block on, and unconfirmed ones.
+   */
+  addressHistory(address: string, fromHeight?: number): Promise<string[]>;
+  /** The unspent outputs at the address right now. */
+  unspent(address: string): Promise<UnspentOutput[]>;
   /**
    * Download the given transactions into the cache, many at a time. Worth calling
    * before reading a long chain of transactions one after the other.
@@ -113,4 +119,10 @@ export interface Pattern {
   columns: readonly string[];
   /** Rows to emit for this transaction; empty when it does not match. */
   match(ctx: TxContext, chain: ChainAccess): Row[] | Promise<Row[]>;
+  /**
+   * Called once after the last transaction, for what cannot be told from a wallet's
+   * own transactions, e.g. what others did to a contract since. Gets the rows of all
+   * patterns so far; the rows it returns are added to this pattern's.
+   */
+  finish?(rows: ReadonlyMap<string, readonly Row[]>, chain: ChainAccess): Row[] | Promise<Row[]>;
 }

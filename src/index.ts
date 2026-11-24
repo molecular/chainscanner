@@ -42,7 +42,8 @@ export async function scan(
         const height = await electrum.transactionHeight(txid);
         return height > 0 ? { height, timestamp: await blockTime(height) } : null;
       },
-      addressHistory: async (address) => (await electrum.history(address)).map((entry) => entry.txid),
+      addressHistory: async (address, fromHeight) => (await electrum.history(address, fromHeight)).map((entry) => entry.txid),
+      unspent: (address) => electrum.unspent(address),
       async memo<T>(key: string, compute: () => Promise<T | undefined>) {
         const stored = await cache.getMemo(key);
         if (stored !== undefined) return JSON.parse(stored) as T;
@@ -55,6 +56,9 @@ export async function scan(
     const scanOptions = { gapLimit: config.gapLimit, concurrency: config.concurrency, log };
     for await (const ctx of scanTransactions(entries, electrum, blockTime, source, scanOptions, stats)) {
       await matchTiers(tiers, ctx, chain, rows);
+    }
+    for (const pattern of patterns) {
+      if (pattern.finish) rows.get(pattern.name)!.push(...(await pattern.finish(rows, chain)));
     }
   } finally {
     await electrum.disconnect();

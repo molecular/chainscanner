@@ -1,5 +1,6 @@
 import { binToHex } from '@bitauth/libauth';
 import type { TransactionBCH } from '@bitauth/libauth';
+import { cashAddress } from '../derive.ts';
 import { LOAN_FUNCTIONS, loanDebt, loanEvent, loanFunction, sidecarLoanId } from '../protocols/paryon.ts';
 import type { ChainAccess, Pattern, Row } from '../types.ts';
 import { bch, isoTime } from './util.ts';
@@ -61,6 +62,60 @@ async function eventsByOthers(txid: string, vout: number, loanId: string, chain:
   return steps.reverse();
 }
 
+/** A row for something others did to a loan. */
+async function rowOf(step: LoanStep, loanId: string, wallet: Row[string], category: Row[string], chain: ChainAccess, closed = false): Promise<Row> {
+  const block = await chain.block(step.txid);
+  return {
+    txid: step.txid,
+    height: block?.height ?? null,
+    timestamp: isoTime(block?.timestamp ?? null),
+    wallet_name: wallet,
+    event: step.event,
+    input_index: step.index,
+    loan_id: loanId,
+    token_category: category,
+    debt_before: step.debtBefore,
+    debt_after: step.debtAfter,
+    collateral_before_bch: bch(step.collateralBefore),
+    collateral_after_bch: bch(step.collateralAfter),
+    closed: closed ? 'true' : 'false',
+    previous_txid: step.previousTxid,
+    // Not paid by the owner.
+    tx_fee_bch: null,
+  };
+}
+
+/** Where a loan ended without its owner; stored in the cache, so plain JSON. */
+interface LoanEnd {
+  txid: string;
+  /** Index of the loan among the inputs of that transaction. */
+  input: number;
+}
+
+/**
+ * The transaction that ended the loan last seen at `txid:vout`, i.e. spent it without
+ * creating it anew. There is no way to ask a server who spent an output, and all
+ * loans share one address, so this reads that address's history from `fromHeight` on.
+ */
+async function findEnd(txid: string, vout: number, fromHeight: number, chain: ChainAccess): Promise<LoanEnd | undefined> {
+  const address = cashAddress((await chain.transaction(txid)).outputs[vout]!.lockingBytecode);
+  const history = await chain.addressHistory(address, fromHeight);
+  await chain.prefetch(history);
+  const spenders = new Map<string, LoanEnd>();
+  for (const candidate of history) {
+    const tx = await chain.transaction(candidate);
+    tx.inputs.forEach((input, index) => spenders.set(`${binToHex(input.outpointTransactionHash)}:${input.outpointIndex}`, { txid: candidate, input: index }));
+  }
+  for (let count = 0; count < MAX_EVENTS_BETWEEN; count++) {
+    const next = spenders.get(`${txid}:${vout}`);
+    if (!next) return undefined;
+    // A loan that stays open is created anew at the index it was spent at.
+    if (loanDebt((await chain.transaction(next.txid)).outputs[next.input]) === undefined) return next;
+    [txid, vout] = [next.txid, next.input];
+  }
+  return undefined;
+}
+
 /**
  * Every change to a ParyonUSD loan from its creation to its end, one row per
  * transaction, in order; `loan_id` matches paryon-loan-creations.csv. A row continues
@@ -74,10 +129,14 @@ async function eventsByOthers(txid: string, vout: number, loanId: string, chain:
  *  - `startRedemption`, `swapInRedemption`, `swapOutRedemption`, `changeInterest`:
  *    listed for completeness, they change neither debt nor collateral.
  *
- * Only `manage` transactions involve the owner's wallet. The others are found by
- * walking back from the owner's next `manage` to the previous one, so they appear
- * once the owner has touched the loan again. A liquidated loan is never touched
- * again and gets no row.
+ *  - `liquidate`: the loan was liquidated, which ends it (`closed`).
+ *
+ * Only `manage` transactions involve the owner's wallet. What others did is found by
+ * walking back: from the owner's next `manage`, or, for what happened since the
+ * owner last touched the loan, from the loan as it stands now (those rows come at
+ * the end of the file). A loan that others ended, by liquidation or by redeeming
+ * all of it, gets a closing row with debt and collateral at zero; whatever the
+ * owner gets back from it is a plain receive in their wallet.
  */
 export const paryonLoanChanges: Pattern = {
   name: 'paryon-loan-changes',
@@ -120,25 +179,7 @@ export const paryonLoanChanges: Pattern = {
       const wallet = ctx.wallets.join('+');
       const category = binToHex(input.prevout.token!.category);
       for (const step of await eventsByOthers(input.outpointTxid, input.outpointIndex, loanId, chain)) {
-        const block = await chain.block(step.txid);
-        rows.push({
-          txid: step.txid,
-          height: block?.height ?? null,
-          timestamp: isoTime(block?.timestamp ?? null),
-          wallet_name: wallet,
-          event: step.event,
-          input_index: step.index,
-          loan_id: loanId,
-          token_category: category,
-          debt_before: step.debtBefore,
-          debt_after: step.debtAfter,
-          collateral_before_bch: bch(step.collateralBefore),
-          collateral_after_bch: bch(step.collateralAfter),
-          closed: 'false',
-          previous_txid: step.previousTxid,
-          // Not paid by the owner.
-          tx_fee_bch: null,
-        });
+        rows.push(await rowOf(step, loanId, wallet, category, chain));
       }
       // An open loan is recreated at output 1; a closed one leaves nothing behind.
       const debtAfter = loanDebt(ctx.outputs[1]);
@@ -160,6 +201,82 @@ export const paryonLoanChanges: Pattern = {
         previous_txid: input.outpointTxid,
         tx_fee_bch: bch(ctx.fee),
       });
+    }
+    return rows;
+  },
+
+  async finish(all, chain) {
+    // Where each loan stood after its owner last touched it: the creation, then each manage.
+    interface Standing {
+      txid: string;
+      vout: number;
+      height: Row[string];
+      wallet: Row[string];
+      category: Row[string];
+      closed: boolean;
+    }
+    const loans = new Map<string, Standing>();
+    for (const row of all.get('paryon-loan-creations') ?? []) {
+      loans.set(String(row.loan_id), { txid: String(row.txid), vout: Number(row.loan_vout), height: row.height!, wallet: row.wallet_name!, category: row.token_category!, closed: false });
+    }
+    for (const row of all.get(this.name) ?? []) {
+      if (row.event !== 'manage') continue;
+      // An open loan is recreated at output 1.
+      loans.set(String(row.loan_id), { txid: String(row.txid), vout: 1, height: row.height!, wallet: row.wallet_name!, category: row.token_category!, closed: row.closed === 'true' });
+    }
+
+    const rows: Row[] = [];
+    const unspent = new Map<string, Awaited<ReturnType<ChainAccess['unspent']>>>();
+    for (const [loanId, loan] of loans) {
+      // Unconfirmed: nothing can have happened to it that a server would show reliably.
+      if (loan.closed || typeof loan.height !== 'number') continue;
+      const sidecar = (await chain.transaction(loan.txid)).outputs[loan.vout + 1];
+      if (!sidecar) continue;
+      // The sidecar's token category is the loan id, so the unspent sidecar shows where the loan is now.
+      const address = cashAddress(sidecar.lockingBytecode);
+      if (!unspent.has(address)) unspent.set(address, await chain.unspent(address));
+      const now = unspent.get(address)!.find((output) => output.tokenCategory === loanId);
+      if (now) {
+        if (now.txid === loan.txid) continue;
+        for (const step of await eventsByOthers(now.txid, now.vout - 1, loanId, chain)) rows.push(await rowOf(step, loanId, loan.wallet, loan.category, chain));
+        continue;
+      }
+      const end = await chain.memo<LoanEnd>(`paryon-loan-end.${loanId}`, () => findEnd(loan.txid, loan.vout, loan.height as number, chain));
+      if (!end) {
+        chain.warn(`Paryon loan ${loanId} is gone, but the transaction that ended it was not found; its last changes are missing`);
+        continue;
+      }
+      const tx = await chain.transaction(end.txid);
+      const spent = tx.inputs[end.input]!;
+      const previousTxid = binToHex(spent.outpointTransactionHash);
+      for (const step of await eventsByOthers(previousTxid, spent.outpointIndex, loanId, chain)) rows.push(await rowOf(step, loanId, loan.wallet, loan.category, chain));
+      const before = (await chain.transaction(previousTxid)).outputs[spent.outpointIndex]!;
+      const fn = tx.inputs[end.input + 2];
+      const code = fn ? loanFunction((await chain.transaction(binToHex(fn.outpointTransactionHash))).outputs[fn.outpointIndex]) : undefined;
+      const debtBefore = loanDebt(before);
+      if (code === undefined || debtBefore === undefined) {
+        chain.warn(`Paryon loan ${loanId} was ended by ${end.txid}, which is not a loan function this tool knows; no closing row`);
+        continue;
+      }
+      rows.push(
+        await rowOf(
+          {
+            txid: end.txid,
+            event: LOAN_FUNCTIONS[code] ?? `function-0x${code.toString(16).padStart(2, '0')}`,
+            index: end.input,
+            previousTxid,
+            debtBefore,
+            debtAfter: 0n,
+            collateralBefore: before.valueSatoshis,
+            collateralAfter: 0n,
+          },
+          loanId,
+          loan.wallet,
+          loan.category,
+          chain,
+          true,
+        ),
+      );
     }
     return rows;
   },

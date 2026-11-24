@@ -77,6 +77,7 @@ function fakeChain(txs: Record<string, TransactionBCH>) {
     },
     block: async () => ({ height: 940000, timestamp: 1690000000 }),
     addressHistory: async () => [],
+    unspent: async () => [],
     prefetch: async () => {},
     memo: async (_key, compute) => compute(),
     warn: (message) => void warnings.push(message),
@@ -232,6 +233,102 @@ test('what others did to the loan since the owner last touched it is listed firs
   assert.equal(rows[3]!.height, 950000);
   for (const row of rows) assert.deepEqual(Object.keys(row), [...paryonLoanChanges.columns]);
   assert.deepEqual(warnings, []);
+});
+
+// What the scan knows about the loan when it is done: its creation and the owner's changes.
+const creationRow = { txid: BORROW, loan_vout: 2, loan_id: LOAN_ID, height: 950000, wallet_name: 'w', token_category: PUSD_CATEGORY };
+const scanned = (changes: Record<string, unknown>[] = []) =>
+  new Map([
+    ['paryon-loan-creations', [creationRow]],
+    ['paryon-loan-changes', changes],
+  ]) as never;
+const interestTx = spend(
+  [
+    ['e0'.repeat(32), 0],
+    [BORROW, 2],
+  ],
+  [price(), loan(40900000000n, 10000000n), sidecar(), fn('07'), out(100000000n, contract)],
+);
+const INTEREST_TXID = 'd7'.repeat(32);
+const summary = (rows: Record<string, unknown>[]) =>
+  rows.map((row) => [row.event, row.txid, row.previous_txid, row.debt_before, row.debt_after, row.collateral_before_bch, row.collateral_after_bch, row.closed]);
+
+test('open loan: what others did since the owner last touched it is found from where the loan is now', async () => {
+  const REDEEM = 'd3'.repeat(32);
+  const redeem = spend([[INTEREST_TXID, 1]], [loan(30900000000n, 6000000n), sidecar(), fn('03'), burn(4000000n)]);
+  const txs = { ...helpers, [BORROW]: borrowTx, [INTEREST_TXID]: interestTx, [REDEEM]: redeem };
+  const { chain, warnings } = fakeChain(txs);
+  // The sidecar, right after the loan, is the unspent output that carries the loan id.
+  chain.unspent = async () => [
+    { txid: 'ff'.repeat(32), vout: 7, height: 1, tokenCategory: '2e'.repeat(32) },
+    { txid: REDEEM, vout: 1, height: 950010, tokenCategory: LOAN_ID },
+  ];
+  const rows = await paryonLoanChanges.finish!(scanned(), chain);
+  assert.deepEqual(summary(rows), [
+    ['payInterest', INTEREST_TXID, BORROW, 10000000n, 10000000n, '410.00000000', '409.00000000', 'false'],
+    ['redeem', REDEEM, INTEREST_TXID, 10000000n, 6000000n, '409.00000000', '309.00000000', 'false'],
+  ]);
+  assert.deepEqual([rows[0]!.wallet_name, rows[0]!.loan_id, rows[0]!.token_category, rows[0]!.tx_fee_bch], ['w', LOAN_ID, PUSD_CATEGORY, null]);
+  for (const row of rows) assert.deepEqual(Object.keys(row), [...paryonLoanChanges.columns]);
+
+  // After a change by the owner, only what came after that change.
+  const PARTIAL = 'c2'.repeat(32);
+  const later = spend(
+    [
+      ['e0'.repeat(32), 0],
+      [PARTIAL, 1],
+    ],
+    [price(), loan(29900000000n, 6000000n), sidecar(), fn('07')],
+  );
+  const after = fakeChain({ ...helpers, [BORROW]: borrowTx, [PARTIAL]: partial, ['d8'.repeat(32)]: later });
+  after.chain.unspent = async () => [{ txid: 'd8'.repeat(32), vout: 2, height: 950020, tokenCategory: LOAN_ID }];
+  const managedRow = { ...creationRow, txid: PARTIAL, event: 'manage', closed: 'false' };
+  assert.deepEqual(summary(await paryonLoanChanges.finish!(scanned([managedRow]), after.chain)), [
+    ['payInterest', 'd8'.repeat(32), PARTIAL, 6000000n, 6000000n, '300.00000000', '299.00000000', 'false'],
+  ]);
+  assert.deepEqual([...warnings, ...after.warnings], []);
+});
+
+test('open loan nobody touched, and a loan the owner closed: nothing to add', async () => {
+  const untouched = fakeChain({ [BORROW]: borrowTx });
+  untouched.chain.unspent = async () => [{ txid: BORROW, vout: 3, height: 950000, tokenCategory: LOAN_ID }];
+  assert.deepEqual(await paryonLoanChanges.finish!(scanned(), untouched.chain), []);
+  // A closed loan needs no lookup at all.
+  const closed = fakeChain({});
+  closed.chain.unspent = async () => assert.fail('no lookup expected');
+  const closing = { ...creationRow, txid: 'c1'.repeat(32), event: 'manage', closed: 'true' };
+  assert.deepEqual(await paryonLoanChanges.finish!(scanned([closing]), closed.chain), []);
+});
+
+test('loan ended by others: its last events and a closing row', async () => {
+  const LIQUIDATION = 'd1'.repeat(32);
+  // Liquidation: price, loan, sidecar, function; the collateral goes to the stability pool and no loan comes out.
+  const liquidation = spend(
+    [
+      ['e0'.repeat(32), 0],
+      [INTEREST_TXID, 1],
+      [INTEREST_TXID, 2],
+      ['e9'.repeat(32), 0],
+    ],
+    [price(), fn('01'), out(40900000000n, contract), burn(10000000n)],
+  );
+  const txs = { ...helpers, ['e9'.repeat(32)]: spend([], [fn('01')]), [BORROW]: borrowTx, [INTEREST_TXID]: interestTx, [LIQUIDATION]: liquidation };
+  const { chain, warnings } = fakeChain(txs);
+  // The sidecar is gone, so the loan's address history is read, from the owner's last event on.
+  const asked: (number | undefined)[] = [];
+  chain.addressHistory = async (_address, fromHeight) => (asked.push(fromHeight), [BORROW, INTEREST_TXID, LIQUIDATION]);
+  const rows = await paryonLoanChanges.finish!(scanned(), chain);
+  assert.deepEqual(summary(rows), [
+    ['payInterest', INTEREST_TXID, BORROW, 10000000n, 10000000n, '410.00000000', '409.00000000', 'false'],
+    ['liquidate', LIQUIDATION, INTEREST_TXID, 10000000n, 0n, '409.00000000', '0.00000000', 'true'],
+  ]);
+  assert.deepEqual([rows[1]!.input_index, asked], [1, [950000]]);
+  assert.deepEqual(warnings, []);
+
+  // Gone without a trace in the history: said, not guessed.
+  const lost = fakeChain({ [BORROW]: borrowTx });
+  assert.deepEqual(await paryonLoanChanges.finish!(scanned(), lost.chain), []);
+  assert.equal(lost.warnings.length, 1);
 });
 
 test('a history that cannot be followed back is warned about', async () => {

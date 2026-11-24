@@ -37,6 +37,7 @@ function fakeChain(txs: Record<string, TransactionBCH> = {}) {
     },
     block: async () => null,
     addressHistory: async () => Object.keys(txs),
+    unspent: async () => [],
     prefetch: async (txids) => void prefetched.push([...txids]),
     async memo<T>(key: string, compute: () => Promise<T | undefined>) {
       const stored = memos.get(key);

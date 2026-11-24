@@ -109,11 +109,14 @@ point at `chainscanner/src/types.ts`.
   - `redeem`: someone redeemed PUSD against the loan; debt and collateral both go down.
   - `startRedemption`, `swapInRedemption`, `swapOutRedemption`, `changeInterest`: change
     neither debt nor collateral.
+  - `liquidate`: the loan was liquidated; the collateral is gone (`closed` = `true`).
 
   Only `manage` rows are transactions of the wallet. The other rows carry the txid and
-  block of someone else's transaction and no fee. They are found by walking back from
-  the owner's next `manage`, so they show up once the owner has touched the loan again.
-  A liquidated loan is never touched again: it gets no rows after its last `manage`.
+  block of someone else's transaction and no fee. The history is complete up to the
+  time of the scan: what others did to a loan since its owner last touched it is listed
+  too (those rows are at the end of the file), and a loan ended by others, through
+  liquidation or by redeeming all of it, gets a closing row with debt and collateral at
+  zero. Anything the owner gets back from such an ending is a plain receive.
 
 - `paryon-redemptions.csv` has two rows per redemption: `start` (the wallet locks
   `token_amount` PUSD) and `finish` (the wallet is paid `bch`), linked by `start_txid`.
