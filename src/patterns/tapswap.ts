@@ -1,12 +1,12 @@
 import { binToHex } from '@bitauth/libauth';
 import { cashAddress } from '../derive.ts';
-import { offerLockingBytecode, parseOfferAnnouncement, parseOfferSpend } from '../tapswap.ts';
-import type { Offer } from '../tapswap.ts';
+import { offerLockingBytecode, parseOfferAnnouncement, parseOfferSpend } from '../protocols/tapswap.ts';
+import type { Offer } from '../protocols/tapswap.ts';
 import type { Pattern, Row, TxOutput } from '../types.ts';
 import { bch, isoTime } from './util.ts';
 
 /**
- * TapSwap offers (announced with an `MPSW` OP_RETURN, see ../tapswap.ts) made or
+ * TapSwap offers (announced with an `MPSW` OP_RETURN, see ../protocols/tapswap.ts) made or
  * taken by the scanned wallets. One row per offer and transaction:
  *  - `create`: a wallet locks what it offers in the contract. Nothing changes hands yet.
  *  - `cancel`: the maker takes the offer back.

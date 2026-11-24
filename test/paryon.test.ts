@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { hexToBin } from '@bitauth/libauth';
 import type { Output, TransactionBCH } from '@bitauth/libauth';
 import { buildContext } from '../src/context.ts';
-import { PUSD_CATEGORIES, STABILITY_POOL_CATEGORIES, loanDebt, loanEvent, stakingReceipt } from '../src/paryon.ts';
+import { PUSD_CATEGORIES, STABILITY_POOL_CATEGORIES, loanDebt, loanEvent, stakingReceipt } from '../src/protocols/paryon.ts';
 import { paryonLoanChanges, paryonLoanCreations, paryonRedemptions, paryonStaking } from '../src/patterns/index.ts';
 import type { ChainAccess } from '../src/types.ts';
 

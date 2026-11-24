@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { binToHex, hexToBin } from '@bitauth/libauth';
 import type { Output, TransactionBCH } from '@bitauth/libauth';
 import { buildContext } from '../src/context.ts';
-import { FUNDME_CATEGORY, campaign, pledgeReceipt } from '../src/fundme.ts';
+import { FUNDME_CATEGORY, campaign, pledgeReceipt } from '../src/protocols/fundme.ts';
 import { fundMe } from '../src/patterns/index.ts';
 import type { ChainAccess, Owner } from '../src/types.ts';
 

@@ -1,6 +1,6 @@
-import { spendsIssuanceFund } from '../olando.ts';
-import { parsePoolSpend } from '../pools.ts';
-import type { PoolContract } from '../pools.ts';
+import { spendsIssuanceFund } from '../protocols/olando.ts';
+import { parsePoolSpend } from '../protocols/pools.ts';
+import type { PoolContract } from '../protocols/pools.ts';
 import type { Pattern } from '../types.ts';
 import { bch, isoTime } from './util.ts';
 
@@ -8,7 +8,7 @@ import { bch, isoTime } from './util.ts';
  * Swap against liquidity pools: the wallet trades with one or more pools of the given
  * exchanges. Every input is either the wallet's own or a pool being traded with.
  *
- * A purchase through Olando's issuance fund (see ../olando.ts) is a swap too: the fund
+ * A purchase through Olando's issuance fund (see ../protocols/olando.ts) is a swap too: the fund
  * is one more input, and `dex` names it (`cauldron+olando`). The wallet then gets
  * 95 % of the tokens that came out of the pools.
  *

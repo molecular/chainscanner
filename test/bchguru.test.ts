@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { binToHex, hexToBin } from '@bitauth/libauth';
 import type { Output, TransactionBCH } from '@bitauth/libauth';
-import { POT_LOCKING, SIDECAR_LOCKING, offerId, position } from '../src/bchguru.ts';
+import { POT_LOCKING, SIDECAR_LOCKING, offerId, position } from '../src/protocols/bchguru.ts';
 import { buildContext } from '../src/context.ts';
 import { cashAddress } from '../src/derive.ts';
 import { bchGuru, tokenGenesis } from '../src/patterns/index.ts';

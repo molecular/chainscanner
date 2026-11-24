@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { binToHex, encodeDataPush, encodeLockingBytecodeP2pkh, encodeLockingBytecodeP2sh20, hash160, hexToBin } from '@bitauth/libauth';
 import type { Output, TransactionBCH } from '@bitauth/libauth';
-import { parseAnyHedgeSpend } from '../src/anyhedge.ts';
+import { parseAnyHedgeSpend } from '../src/protocols/anyhedge.ts';
 import { buildContext } from '../src/context.ts';
 import { anyHedge, bchTransfers } from '../src/patterns/index.ts';
 import type { ChainAccess, Owner } from '../src/types.ts';

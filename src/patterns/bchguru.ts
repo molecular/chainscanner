@@ -1,6 +1,6 @@
 import { binToHex } from '@bitauth/libauth';
 import type { TransactionBCH } from '@bitauth/libauth';
-import { isPot, offerId, position } from '../bchguru.ts';
+import { isPot, offerId, position } from '../protocols/bchguru.ts';
 import { createdCategories } from './transfers.ts';
 import { cashAddress } from '../derive.ts';
 import type { ChainAccess, Pattern, Row, TxOutput } from '../types.ts';
@@ -97,7 +97,7 @@ async function quietMatches(txid: string, vout: number, id: string, tx: Tx, chai
 }
 
 /**
- * BCH Guru event predictions of the scanned wallets (see ../bchguru.ts). `offer_id`
+ * BCH Guru event predictions of the scanned wallets (see ../protocols/bchguru.ts). `offer_id`
  * (the token category created for the offer) links the rows of one bet:
  *  - `offer`: a wallet puts `token_amount` on offer. Nothing is at stake yet.
  *  - `refund`: `token_amount` of an offer comes back unmatched.

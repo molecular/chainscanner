@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import { binToHex, encodeDataPush, hexToBin } from '@bitauth/libauth';
 import type { Output, TransactionBCH } from '@bitauth/libauth';
 import { buildContext } from '../src/context.ts';
-import { spendsIssuanceFund } from '../src/olando.ts';
+import { spendsIssuanceFund } from '../src/protocols/olando.ts';
 import { bchTransfers, poolSwaps, tokenGenesis, tokenTransfers, unaccounted } from '../src/patterns/index.ts';
-import { cauldron, poolLockingBytecode } from '../src/pools.ts';
+import { cauldron, poolLockingBytecode } from '../src/protocols/pools.ts';
 import { dropClaimed, groupTiers, matchTiers } from '../src/tiers.ts';
 import type { ChainAccess, Owner, Pattern, Row } from '../src/types.ts';
 

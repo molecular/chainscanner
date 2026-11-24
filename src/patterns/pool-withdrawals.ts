@@ -1,7 +1,7 @@
 import { binToHex } from '@bitauth/libauth';
 import { cashAddress } from '../derive.ts';
-import { announcedOwner, parsePoolSpend, poolLockingBytecode } from '../pools.ts';
-import type { PoolContract, PoolSpend } from '../pools.ts';
+import { announcedOwner, parsePoolSpend, poolLockingBytecode } from '../protocols/pools.ts';
+import type { PoolContract, PoolSpend } from '../protocols/pools.ts';
 import type { ChainAccess, Pattern } from '../types.ts';
 import { bch, isoTime } from './util.ts';
 

@@ -5,7 +5,7 @@ import { binToHex, encodeDataPush, encodeTransactionBCH, hashTransactionUiOrder,
 import type { TransactionBCH } from '@bitauth/libauth';
 import { buildContext, decodeTx } from '../src/context.ts';
 import { poolCreationsPattern as poolCreations, poolWithdrawalsPattern as poolWithdrawals } from '../src/patterns/index.ts';
-import { cauldron, guanaco, poolLockingBytecode } from '../src/pools.ts';
+import { cauldron, guanaco, poolLockingBytecode } from '../src/protocols/pools.ts';
 import type { ChainAccess } from '../src/types.ts';
 
 const CREATION = '1fce72683f983f51197acabae7d7fd949dac8a94184e177484bac0248f9543ec';

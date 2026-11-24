@@ -1,6 +1,6 @@
 import { binToHex } from '@bitauth/libauth';
 import type { TransactionBCH } from '@bitauth/libauth';
-import { LOAN_FUNCTIONS, loanDebt, loanEvent, loanFunction, sidecarLoanId } from '../paryon.ts';
+import { LOAN_FUNCTIONS, loanDebt, loanEvent, loanFunction, sidecarLoanId } from '../protocols/paryon.ts';
 import type { ChainAccess, Pattern, Row } from '../types.ts';
 import { bch, isoTime } from './util.ts';
 

@@ -1,5 +1,5 @@
 import { binToHex } from '@bitauth/libauth';
-import { PUSD_CATEGORIES, STABILITY_POOL_CATEGORIES, isPoolContract, poolFunction, pusdAmount, stakingReceipt } from '../paryon.ts';
+import { PUSD_CATEGORIES, STABILITY_POOL_CATEGORIES, isPoolContract, poolFunction, pusdAmount, stakingReceipt } from '../protocols/paryon.ts';
 import type { Pattern, Row, TxInput, TxOutput } from '../types.ts';
 import { bch, isoTime } from './util.ts';
 

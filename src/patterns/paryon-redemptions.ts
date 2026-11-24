@@ -1,5 +1,5 @@
 import { binToHex } from '@bitauth/libauth';
-import { loanDebt, loanFunction, sidecarLoanId } from '../paryon.ts';
+import { loanDebt, loanFunction, sidecarLoanId } from '../protocols/paryon.ts';
 import type { ChainAccess, Pattern } from '../types.ts';
 import { bch, isoTime } from './util.ts';
 

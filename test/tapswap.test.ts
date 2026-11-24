@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { binToHex, encodeDataPush, encodeLockingBytecodeP2sh20, hash160, hexToBin } from '@bitauth/libauth';
 import type { Output, TransactionBCH } from '@bitauth/libauth';
 import { buildContext } from '../src/context.ts';
-import { OFFER_CODE, OFFER_CONTRACT_ID, offerLockingBytecode, parseOfferAnnouncement, parseOfferSpend } from '../src/tapswap.ts';
+import { OFFER_CODE, OFFER_CONTRACT_ID, offerLockingBytecode, parseOfferAnnouncement, parseOfferSpend } from '../src/protocols/tapswap.ts';
 import { tapSwap } from '../src/patterns/index.ts';
 import type { ChainAccess, Owner } from '../src/types.ts';
 

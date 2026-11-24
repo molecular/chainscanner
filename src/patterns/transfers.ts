@@ -1,6 +1,6 @@
 import { binToHex, decodeAuthenticationInstructions } from '@bitauth/libauth';
 import { cashAddress } from '../derive.ts';
-import { cauldron, guanaco, parsePoolSpend } from '../pools.ts';
+import { cauldron, guanaco, parsePoolSpend } from '../protocols/pools.ts';
 import type { Pattern, Row, TxContext, TxOutput } from '../types.ts';
 import { bch, isoTime } from './util.ts';
 

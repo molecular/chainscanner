@@ -1,6 +1,6 @@
 import { binToHex, encodeLockingBytecodeP2pkh, hash160, hexToBin } from '@bitauth/libauth';
-import { parseAnyHedgeSpend } from '../anyhedge.ts';
-import type { AnyHedgeSpend } from '../anyhedge.ts';
+import { parseAnyHedgeSpend } from '../protocols/anyhedge.ts';
+import type { AnyHedgeSpend } from '../protocols/anyhedge.ts';
 import { cashAddress } from '../derive.ts';
 import type { ChainAccess, Pattern, Row, TxContext } from '../types.ts';
 import { bch, isoTime } from './util.ts';

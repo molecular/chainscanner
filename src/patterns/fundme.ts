@@ -1,6 +1,6 @@
 import { binToHex } from '@bitauth/libauth';
-import { campaign, pledgeReceipt } from '../fundme.ts';
-import type { Campaign, PledgeReceipt } from '../fundme.ts';
+import { campaign, pledgeReceipt } from '../protocols/fundme.ts';
+import type { Campaign, PledgeReceipt } from '../protocols/fundme.ts';
 import type { Pattern, Row } from '../types.ts';
 import { bch, isoTime } from './util.ts';
 
