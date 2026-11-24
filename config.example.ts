@@ -5,9 +5,11 @@ import type { Config } from './src/types.ts';
 
 const config: Config = {
   server: {
-    // The TLS certificate is issued for this name (nil.criptolayer.net is the same
-    // machine, but fails certificate verification).
-    host: 'fulcrum.criptolayer.net',
+    // An Electrum-protocol server (e.g. Fulcrum) with CashTokens support. The server
+    // sees every address of your wallets, so use your own if you have one.
+    // Other public servers: fulcrum.jettscythe.xyz, fulcrum.aglauck.com,
+    // fulcrum.criptolayer.net
+    host: 'electrum.imaginary.cash',
     port: 50002,
     encrypted: true,
   },
