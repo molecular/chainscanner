@@ -17,6 +17,7 @@ Patterns so far:
 | `paryon-staking.csv` | ParyonUSD stability pool: PUSD staked, yield claimed, PUSD unstaked |
 | `anyhedge.csv` | AnyHedge contract (v0.11, v0.12) funded by or settled to a scanned wallet |
 | `tapswap.csv` | TapSwap offer created, cancelled or taken |
+| `fundme.csv` | FundMe.cash pledge made or refunded |
 | `nft-mints.csv` | NFT bought from a collection's minting contract |
 | `bch-transfers.csv` | wallet whose BCH balance changed in a plain transfer |
 | `token-transfers.csv` | wallet and token in a plain CashToken transfer |
@@ -167,6 +168,12 @@ point at `chainscanner/src/types.ts`.
   sitting on the NFT output. The contract is recognised by its code; one such contract
   is known. Other contracts that hand out an NFT for a payment are not assumed to be
   purchases.
+
+- `fundme.csv` has a `pledge` row when a wallet pays into a FundMe.cash campaign (and gets
+  a receipt NFT) and a `refund` row when it hands the receipt in and gets the pledge
+  back; `campaign_id` and `pledge_id` link the two, `bch` is the pledged amount. A pledge
+  without a refund row is either still refundable or the campaign has paid out to its
+  owner; that payout does not involve the pledger and is not reported.
 
 ## Development
 
