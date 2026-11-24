@@ -89,7 +89,7 @@ export function notPlain(ctx: TxContext): string | undefined {
 
 const MAX_ADDRESSES = 10;
 
-function addresses(outputs: (TxOutput | undefined)[]): string {
+export function addresses(outputs: (TxOutput | undefined)[]): string {
   const found = new Set<string>();
   for (const output of outputs) {
     if (!output || output.owner || output.lockingBytecode[0] === 0x6a) continue;

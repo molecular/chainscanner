@@ -23,6 +23,7 @@ Patterns so far:
 | `bch-transfers.csv` | wallet whose BCH balance changed in a plain transfer |
 | `token-transfers.csv` | wallet and token in a plain CashToken transfer |
 | `token-genesis.csv` | token category created by a scanned wallet |
+| `token-issuance.csv` | tokens issued from, or removed from, a reserved supply by its owner |
 | `unaccounted.csv` | transaction that none of the above accounts for |
 
 Exchanges whose contracts have the same structure share a pattern and a CSV file; the
@@ -184,6 +185,12 @@ point at `chainscanner/src/types.ts`.
   have no `payout` row, and matches that leave the rest on offer do not involve the
   wallet at all; those `match` rows are found by following the offer and carry the
   txid, height and time of the match itself.
+
+- `token-issuance.csv` has one row when a wallet that holds a token's authority NFT takes
+  tokens out of the token's reserved supply (a contract holding the supply). The
+  `issued_` columns are what left the supply, the `wallet_` columns how much of that
+  went to scanned wallets, `burned_token_amount` what was destroyed, and
+  `supply_token_amount` what the contract holds afterwards.
 
 ## Development
 
