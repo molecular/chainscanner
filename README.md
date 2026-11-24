@@ -18,6 +18,7 @@ Patterns so far:
 | `anyhedge.csv` | AnyHedge contract (v0.11, v0.12) funded by or settled to a scanned wallet |
 | `tapswap.csv` | TapSwap offer created, cancelled or taken |
 | `fundme.csv` | FundMe.cash pledge made or refunded |
+| `bchguru.csv` | BCH Guru event prediction: offer made, refunded, matched, paid out |
 | `nft-mints.csv` | NFT bought from a collection's minting contract |
 | `bch-transfers.csv` | wallet whose BCH balance changed in a plain transfer |
 | `token-transfers.csv` | wallet and token in a plain CashToken transfer |
@@ -174,6 +175,15 @@ point at `chainscanner/src/types.ts`.
   back; `campaign_id` and `pledge_id` link the two, `bch` is the pledged amount. A pledge
   without a refund row is either still refundable or the campaign has paid out to its
   owner; that payout does not involve the pledger and is not reported.
+
+- `bchguru.csv` covers BCH Guru event predictions. `offer_id` links the rows of one bet:
+  `offer` (tokens put on offer), `refund` (they come back unmatched), `match` (part or all
+  of the offer becomes a stake in a pot; `returned_token_amount` came back unmatched) and
+  `payout` (winnings received). A `match` row also says how the bet ended once it is
+  decided: `payout_txid` and `payout_token_amount`, which is 0 for a lost bet. Lost bets
+  have no `payout` row, and matches that leave the rest on offer do not involve the
+  wallet at all; those `match` rows are found by following the offer and carry the
+  txid, height and time of the match itself.
 
 ## Development
 
