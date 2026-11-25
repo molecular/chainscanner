@@ -116,6 +116,12 @@ export interface Pattern {
    * what is left: some patterns report a transaction only later, from another one.
    */
   onlyUnclaimed?: boolean;
+  /**
+   * Sees every transaction, whatever other patterns make of it, and its rows account
+   * for nothing: they neither keep later tiers from seeing a transaction nor remove it
+   * from an `onlyUnclaimed` pattern. For side information about transactions.
+   */
+  observer?: boolean;
   columns: readonly string[];
   /** Rows to emit for this transaction; empty when it does not match. */
   match(ctx: TxContext, chain: ChainAccess): Row[] | Promise<Row[]>;

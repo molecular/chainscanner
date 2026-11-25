@@ -25,6 +25,7 @@ Patterns so far:
 | `token-genesis.csv` | token category created by a scanned wallet |
 | `token-issuance.csv` | tokens issued from, or removed from, a reserved supply by its owner |
 | `unaccounted.csv` | transaction that none of the above accounts for |
+| `block-order.csv` | transaction that comes after another wallet transaction of the same block |
 
 Exchanges whose contracts have the same structure share a pattern and a CSV file; the
 `dex` column tells them apart.
@@ -33,7 +34,8 @@ Every transaction of the scanned wallets ends up in at least one file. The speci
 patterns come first. A transaction none of them recognises is reported as a plain
 transfer if it is one: either paid for entirely by scanned wallets, with no existing
 tokens created or destroyed, or not paid for by them at all. Everything else is listed in
-`unaccounted.csv` with the reason.
+`unaccounted.csv` with the reason. `block-order.csv` is side information and accounts
+for nothing.
 
 ## Requirements
 
@@ -197,6 +199,16 @@ point at `chainscanner/src/types.ts`.
   went to scanned wallets, `burned_token_amount` what was destroyed, and
   `supply_token_amount` what the contract holds afterwards.
 
+- `block-order.csv`: all transactions of a block have the block's timestamp, so the
+  timestamp does not say which came first, e.g. a withdrawal and the transaction that
+  spends what it paid out. Where one wallet transaction spends an output of another in
+  the same block, the later one is listed: `step` is its position in the longest such
+  chain (the first transaction is step 0 and not listed), and `delta_seconds` is an
+  offset to add to the block time so that sorting by time gives the real order. It is
+  10 seconds per step, or fewer where the next block with wallet transactions follows
+  so soon that the offsets would reach it. Transactions of the same block that do not
+  build on each other keep the block time.
+
 ## Development
 
 ```bash
@@ -206,5 +218,6 @@ npm run typecheck   # tsc --noEmit
 
 To add a pattern, create a module in `src/patterns/` that exports a `Pattern` (see
 `src/types.ts`) and add it to the list in `src/patterns/index.ts`. It gets its own CSV
-file automatically, and the transactions it matches leave `unaccounted.csv`. When dependencies change, run `npm install` and commit the updated
+file automatically, and the transactions it matches leave `unaccounted.csv`. A pattern
+with `observer: true` sees every transaction and its rows account for nothing. When dependencies change, run `npm install` and commit the updated
 `package-lock.json`.
