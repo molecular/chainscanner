@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { loadConfig } from '../src/config.ts';
+import { loadConfig, parseCutoff } from '../src/config.ts';
 
 test('config paths are relative to the config file, wherever it is', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'chainscanner-config-'));
@@ -30,4 +30,13 @@ test('config paths are relative to the config file, wherever it is', async () =>
 
 test('a missing config file is reported clearly', async () => {
   await assert.rejects(loadConfig('/nonexistent/config.ts'), /config file not found: \/nonexistent\/config\.ts/);
+});
+
+test('cutoff date: a date is 00:00 UTC, a time needs an offset, anything else is refused', () => {
+  assert.equal(parseCutoff('2026-01-01'), Date.UTC(2026, 0, 1) / 1000);
+  assert.equal(parseCutoff('2026-01-01T00:00:00+01:00'), Date.UTC(2025, 11, 31, 23) / 1000);
+  assert.equal(parseCutoff('2026-01-01T00:00Z'), Date.UTC(2026, 0, 1) / 1000);
+  for (const text of ['', '2026', '01.01.2026', '2026-01-01T00:00:00', '2026-13-01', 'tomorrow']) {
+    assert.throws(() => parseCutoff(text), /cutoff date/, text);
+  }
 });

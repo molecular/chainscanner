@@ -23,6 +23,9 @@ const config: Config = {
   gapLimit: 20,
   // Number of requests in flight at once.
   concurrency: 8,
+  // Only report what happened before this date (00:00 UTC), e.g. for a closed tax year.
+  // Also possible with a time and offset ('2026-01-01T00:00:00+01:00'), or per run: --cutoff <date>.
+  // cutoffDate: '2026-01-01',
 };
 
 export default config;

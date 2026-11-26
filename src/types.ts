@@ -15,6 +15,12 @@ export interface Config {
   cacheDir: string;
   gapLimit: number;
   concurrency: number;
+  /**
+   * Only report what happened before this moment: transactions in blocks with an
+   * earlier timestamp. A date (`2026-01-01`, taken as 00:00 UTC) or a date and time
+   * with an offset (`2026-01-01T00:00:00+01:00`). Unset: everything, also unconfirmed.
+   */
+  cutoffDate?: string;
 }
 
 export interface XpubEntry {

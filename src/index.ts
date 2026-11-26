@@ -1,13 +1,14 @@
 import { Cache } from './cache.ts';
+import { parseCutoff } from './config.ts';
 import { connect } from './electrum.ts';
 import { patterns as allPatterns } from './patterns/index.ts';
 import { createBlockTimes, createTxSource, emptyStats, scanTransactions } from './scanner.ts';
 import type { ScanStats } from './scanner.ts';
-import { dropClaimed, groupTiers, matchTiers } from './tiers.ts';
+import { dropClaimed, dropFromCutoff, groupTiers, matchTiers } from './tiers.ts';
 import type { ChainAccess, Config, Pattern, Row } from './types.ts';
 import { loadXpubs } from './xpubs.ts';
 
-export { loadConfig } from './config.ts';
+export { loadConfig, parseCutoff } from './config.ts';
 export { toCsv, writeCsv } from './csv.ts';
 export { patterns } from './patterns/index.ts';
 export type * from './types.ts';
@@ -31,6 +32,7 @@ export async function scan(
   const tiers = groupTiers(patterns);
   const stats = emptyStats();
   const log = options.log ?? (() => {});
+  const cutoff = config.cutoffDate === undefined ? undefined : parseCutoff(config.cutoffDate);
   const electrum = await connect(config.server);
   try {
     const source = createTxSource(electrum, cache, stats);
@@ -53,7 +55,7 @@ export async function scan(
       },
       warn: (message) => log(`warning: ${message}`),
     };
-    const scanOptions = { gapLimit: config.gapLimit, concurrency: config.concurrency, log };
+    const scanOptions = { gapLimit: config.gapLimit, concurrency: config.concurrency, cutoff, log };
     for await (const ctx of scanTransactions(entries, electrum, blockTime, source, scanOptions, stats)) {
       await matchTiers(tiers, ctx, chain, rows);
     }
@@ -63,6 +65,7 @@ export async function scan(
   } finally {
     await electrum.disconnect();
   }
+  if (cutoff !== undefined) dropFromCutoff(rows, cutoff);
   dropClaimed(patterns, rows);
   return { rows, stats };
 }

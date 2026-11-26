@@ -12,6 +12,8 @@ const HEADER_CACHE_DEPTH = 10;
 export interface ScanOptions {
   gapLimit: number;
   concurrency: number;
+  /** Unix seconds; transactions in blocks from this time on, and unconfirmed ones, are left out. */
+  cutoff?: number;
   log?: (message: string) => void;
 }
 
@@ -131,6 +133,15 @@ function chainOrder(a: { txid: string; height: number }, b: { txid: string; heig
   return rank(a.height) - rank(b.height) || a.txid.localeCompare(b.txid);
 }
 
+/** Those of `transactions` whose block has a timestamp before `cutoff` (unix seconds). */
+export async function beforeCutoff<T extends { height: number }>(transactions: readonly T[], blockTime: BlockTimes, cutoff: number): Promise<T[]> {
+  const kept: T[] = [];
+  for (const transaction of transactions) {
+    if (transaction.height > 0 && (await blockTime(transaction.height)) < cutoff) kept.push(transaction);
+  }
+  return kept;
+}
+
 const sameBlock = (a: { height: number }, b: { height: number }) => a.height === b.height || (a.height <= 0 && b.height <= 0);
 
 /**
@@ -201,11 +212,17 @@ export async function* scanTransactions(
       log(`${entry.walletName} chain ${chain}: scanned`);
     }
   }
-  stats.transactions = heights.size;
-  log(`${stats.addressesUsed} used addresses, ${heights.size} transactions`);
+  // 2. Put them in chain order and leave out what is past the cutoff.
+  let ordered = [...heights].map(([txid, height]) => ({ txid, height })).sort(chainOrder);
+  if (options.cutoff !== undefined) {
+    const all = ordered.length;
+    ordered = await beforeCutoff(ordered, blockTime, options.cutoff);
+    log(`cutoff ${new Date(options.cutoff * 1000).toISOString()}: ${all - ordered.length} later transactions left out`);
+  }
+  stats.transactions = ordered.length;
+  log(`${stats.addressesUsed} used addresses, ${ordered.length} transactions`);
 
   // 3. Resolve and yield in chain order, loading a window of transactions ahead.
-  const ordered = [...heights].map(([txid, height]) => ({ txid, height })).sort(chainOrder);
   const load = async ({ txid, height }: { txid: string; height: number }): Promise<TxContext> => {
     const tx = await transaction(txid);
     const parentIds = [...new Set(tx.inputs.map((input) => binToHex(input.outpointTransactionHash)))].filter(

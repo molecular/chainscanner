@@ -45,3 +45,17 @@ export function dropClaimed(patterns: readonly Pattern[], rows: Map<string, Row[
     );
   }
 }
+
+/**
+ * Drop the rows of what happened from `cutoff` (unix seconds) on, or is unconfirmed.
+ * Needed on top of leaving out the wallets' own later transactions: patterns also
+ * report what others did to a contract since.
+ */
+export function dropFromCutoff(rows: Map<string, Row[]>, cutoff: number): void {
+  for (const [name, patternRows] of rows) {
+    rows.set(
+      name,
+      patternRows.filter((row) => typeof row.timestamp === 'string' && Date.parse(row.timestamp) < cutoff * 1000),
+    );
+  }
+}

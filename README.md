@@ -92,6 +92,26 @@ relative to the config file's directory, so `xpubs.csv`, `out/` and `.cache/` en
 next to it by default. Adjust the type import at the top of the copied config file to
 point at `chainscanner/src/types.ts`.
 
+### Cutoff date
+
+To report only what happened before a date, for example for a closed tax year:
+
+```bash
+node src/cli.ts --cutoff 2026-01-01
+```
+
+or set `cutoffDate` in the config file (the option wins). A date means 00:00 UTC;
+for another moment give a time with an offset, e.g. `2026-01-01T00:00:00+01:00`.
+
+- Transactions in blocks with a timestamp before the cutoff are scanned; later ones
+  and unconfirmed ones are left out. Rows about what others did to a contract later
+  are left out too.
+- Every CSV is still written. A pattern with nothing before the cutoff gets a file
+  with only the header line.
+- The rows are the same as the rows before that date in a full scan. So a row can
+  name a later transaction, e.g. `settlement_txid` in `anyhedge.csv` or `payout_txid`
+  in `bchguru.csv`, and what is still open at the cutoff simply has no closing row.
+
 ## CSV notes
 
 - BCH amounts are decimal with 8 places; token amounts are raw base units.
