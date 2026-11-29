@@ -85,6 +85,8 @@ test('offer: its row, plus the matches that happen without the wallet', async ()
     [QUIET, 'match', 300n, 0n, 500n, LOST, 0n, '0.00000000', null],
   ]);
   assert.deepEqual(picked(rows[1]!, 'offer_id', 'token_category', 'height', 'position_address'), [PREP, TOKEN, 950001, cashAddress(POSITION_A)]);
+  // Only a decided match says when it was decided.
+  assert.deepEqual(rows.map((row) => row.payout_timestamp), [null, '2026-05-05T17:03:20.000Z']);
 });
 
 test('match that pays the rest back, and the payout of a won bet', async () => {

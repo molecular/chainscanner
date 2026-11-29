@@ -104,8 +104,8 @@ async function quietMatches(txid: string, vout: number, id: string, tx: Tx, chai
  *  - `match`: the offer is matched, in full or in part. `token_amount` is the wallet's
  *    stake, `pot_token_amount` the pot of both sides, `returned_token_amount` what came
  *    back in this transaction because it was not matched. Once the bet is decided,
- *    `payout_txid` and `payout_token_amount` say what the wallet got out of the pot:
- *    nothing if it lost. A match that leaves the rest on offer does not involve the
+ *    `payout_txid`, `payout_token_amount` and `payout_timestamp` say what the wallet got
+ *    out of the pot and when: nothing if it lost. A match that leaves the rest on offer does not involve the
  *    wallet; such rows come from following the offer and have no fee.
  *  - `payout`: the transaction that pays a wallet its winnings (`token_amount`). A lost
  *    bet has no such row, since that payout does not involve the wallet; see the
@@ -130,6 +130,7 @@ export const bchGuru: Pattern = {
     'position_address',
     'payout_txid',
     'payout_token_amount',
+    'payout_timestamp',
     'bch_delta',
     'tx_fee_bch',
   ],
@@ -150,6 +151,7 @@ export const bchGuru: Pattern = {
       position_address: null,
       payout_txid: null,
       payout_token_amount: null,
+      payout_timestamp: null,
       bch_delta: bch(ctx.walletDelta.satoshis),
       tx_fee_bch: paidByWallets ? bch(ctx.fee) : null,
       ...fields,
@@ -168,6 +170,8 @@ export const bchGuru: Pattern = {
         position_address: matched.address,
         payout_txid: payout?.txid ?? null,
         payout_token_amount: payout ? BigInt(payout.tokens) : null,
+        // When the bet was decided; the only date a lost bet has, since its payout pays the wallet nothing.
+        payout_timestamp: payout ? isoTime((await chain.block(payout.txid))?.timestamp ?? null) : null,
         ...fields,
       };
     };

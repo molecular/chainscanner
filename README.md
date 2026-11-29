@@ -208,10 +208,10 @@ for another moment give a time with an offset, e.g. `2026-01-01T00:00:00+01:00`.
   `offer` (tokens put on offer), `refund` (they come back unmatched), `match` (part or all
   of the offer becomes a stake in a pot; `returned_token_amount` came back unmatched) and
   `payout` (winnings received). A `match` row also says how the bet ended once it is
-  decided: `payout_txid` and `payout_token_amount`, which is 0 for a lost bet. Lost bets
-  have no `payout` row, and matches that leave the rest on offer do not involve the
-  wallet at all; those `match` rows are found by following the offer and carry the
-  txid, height and time of the match itself.
+  decided: `payout_txid`, `payout_token_amount` (0 for a lost bet) and `payout_timestamp`,
+  the block time of the payout. Lost bets have no `payout` row, and matches that leave
+  the rest on offer do not involve the wallet at all; those `match` rows are found by
+  following the offer and carry the txid, height and time of the match itself.
 
 - `token-issuance.csv` has one row when a wallet that holds a token's authority NFT takes
   tokens out of the token's reserved supply (a contract holding the supply). The
