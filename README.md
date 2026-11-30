@@ -21,6 +21,7 @@ Patterns so far:
 | `tapswap.csv` | TapSwap offer created, cancelled or taken |
 | `fundme.csv` | FundMe.cash pledge made or refunded |
 | `bchguru.csv` | BCH Guru event prediction: offer made, refunded, matched, paid out |
+| `cashfusion.csv` | CashFusion transaction a scanned wallet took part in |
 | `nft-mints.csv` | NFT bought from a collection's minting contract |
 | `bch-transfers.csv` | wallet whose BCH balance changed in a plain transfer |
 | `token-transfers.csv` | wallet and token in a plain CashToken transfer |
@@ -181,6 +182,12 @@ for another moment give a time with an offset, e.g. `2026-01-01T00:00:00+01:00`.
   `token_delta`. Whether a `repayLoan` was the borrower's repayment or a liquidation is
   decided as the contract decides it: by the key NFT (v1) or by whether the collateral
   covered the debt at the oracle's price (110 % in v0, 120 % in v1).
+
+- `cashfusion.csv` has one row per CashFusion transaction (recognised by its `FUZ`
+  marker output): the wallet put `wallet_inputs` coins worth `bch_in` in and got
+  `wallet_outputs` coins worth `bch_out` back, a transfer to itself. `bch_delta` is the
+  difference, the wallet's share of the fee; `tx_fee_bch` is the fee of the whole
+  transaction, shared by all participants.
 
 - `swaps.csv`: `token_amount` is the change of the wallet's balance of that token.
   `bch_delta` (the wallet's BCH balance change, fee included), `tx_fee_bch`, `pools` and

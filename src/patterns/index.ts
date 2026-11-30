@@ -3,6 +3,7 @@ import type { Pattern } from '../types.ts';
 import { anyHedge } from './anyhedge.ts';
 import { bchGuru } from './bchguru.ts';
 import { blockOrder } from './block-order.ts';
+import { cashFusion } from './cashfusion.ts';
 import { fundMe } from './fundme.ts';
 import { moriaLoans } from './moria-loans.ts';
 import { moriaRedemptions } from './moria-redemptions.ts';
@@ -26,7 +27,7 @@ export const poolWithdrawalsPattern = poolWithdrawals(dexes);
 export const poolSwaps = swaps(dexes);
 
 /** Every transaction is run through each of these. */
-export { anyHedge, bchGuru, bchTransfers, blockOrder, fundMe, moriaLoans, moriaRedemptions, nftMints, paryonLoanChanges, paryonLoanCreations, paryonRedemptions, paryonStaking, tapSwap, tokenGenesis, tokenIssuance, tokenTransfers, unaccounted };
+export { anyHedge, bchGuru, bchTransfers, blockOrder, cashFusion, fundMe, moriaLoans, moriaRedemptions, nftMints, paryonLoanChanges, paryonLoanCreations, paryonRedemptions, paryonStaking, tapSwap, tokenGenesis, tokenIssuance, tokenTransfers, unaccounted };
 
 export const patterns: readonly Pattern[] = [
   poolCreationsPattern,
@@ -42,6 +43,7 @@ export const patterns: readonly Pattern[] = [
   tapSwap,
   fundMe,
   bchGuru,
+  cashFusion,
   nftMints,
   tokenIssuance,
   bchTransfers,
