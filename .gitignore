@@ -4,6 +4,6 @@ out
 
 # Local settings and private wallet data
 /config.ts
-/xpubs.csv
+/xpubs.csv*
 /stuff
 /shots
