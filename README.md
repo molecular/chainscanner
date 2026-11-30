@@ -15,6 +15,8 @@ Patterns so far:
 | `paryon-loan-changes.csv` | change to a ParyonUSD loan, by its owner or by others, from creation to close |
 | `paryon-redemptions.csv` | ParyonUSD redemption of someone else's loan: started (PUSD locked), finished (BCH paid out) |
 | `paryon-staking.csv` | ParyonUSD stability pool: PUSD staked, yield claimed, PUSD unstaked |
+| `moria-loans.csv` | event of a Moria (MUSD) loan of a scanned wallet, from borrowing to its end |
+| `moria-redemptions.csv` | someone else's Moria loan redeemed or liquidated by a scanned wallet |
 | `anyhedge.csv` | AnyHedge contract (v0.11, v0.12) funded by or settled to a scanned wallet |
 | `tapswap.csv` | TapSwap offer created, cancelled or taken |
 | `fundme.csv` | FundMe.cash pledge made or refunded |
@@ -151,6 +153,34 @@ for another moment give a time with an offset, e.g. `2026-01-01T00:00:00+01:00`.
   for liquidations, a `claim` lowers the stake (`staked_after` < `staked_before`) and an
   `unstake` returns less than `staked_before`; the BCH bought with it is part of `bch`.
   `bch` is the earnings alone, not the output they arrive in, which can include change.
+
+- `moria-loans.csv` covers Moria v0 (December 2024 to February 2025) and v1 (since May
+  2025), told apart by `version` and the MUSD `token_category`. `loan_id` is the
+  transaction that created the loan and links its rows. `event` is `borrow`,
+  `add_collateral`, `refinance` (v1) or `repay` for what the wallet did, and `redeem` (v1),
+  `sunset_redeem` (v0) or `liquidate` for what others did to the loan, which closes it:
+  in a redemption someone pays the debt and takes collateral worth that much at the
+  oracle's price, the rest (`remainder_bch`) is left for the borrower; in a liquidation
+  all of the collateral is gone. v0 pays the rest to the borrower's address in the same
+  transaction; v1 keeps it for the holder of the loan's key NFT, and a `claim` row shows
+  the wallet collecting it. `principal_` is the debt without interest in MUSD base
+  units (1 MUSD = 100), `interest_bp` the yearly rate in basis points and
+  `interest_token_amount` the MUSD interest charged in that transaction (v1). `bch_delta`,
+  `token_delta` (MUSD) and `tx_fee_bch` are the wallets' balance changes in the whole
+  transaction: they repeat when a transaction has several rows (several claims) and are
+  empty on rows for what others did, which are found by following the loan and come at
+  the end of the file. An `update` row is the wallet having the protocol take over the
+  oracle's latest price; it costs fees and involves no loan.
+
+- `moria-redemptions.csv` has a row when a wallet ends someone's loan the way anyone can,
+  which trades MUSD for BCH: `redeem` / `sunset_redeem` (pay the debt, get collateral
+  worth that much at the oracle's price) or `liquidate` (the collateral no longer
+  covered the debt with the required margin: pay the debt, get all of it). `principal`
+  and `interest_token_amount` are the MUSD paid, `collateral_bch` what the loan held,
+  `remainder_bch` what went to the borrower; the wallet's result is in `bch_delta` and
+  `token_delta`. Whether a `repayLoan` was the borrower's repayment or a liquidation is
+  decided as the contract decides it: by the key NFT (v1) or by whether the collateral
+  covered the debt at the oracle's price (110 % in v0, 120 % in v1).
 
 - `swaps.csv`: `token_amount` is the change of the wallet's balance of that token.
   `bch_delta` (the wallet's BCH balance change, fee included), `tx_fee_bch`, `pools` and
