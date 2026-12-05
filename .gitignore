@@ -1,6 +1,7 @@
 node_modules
 .cache
 out
+*~
 
 # Local settings and private wallet data
 /config.ts

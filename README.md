@@ -40,6 +40,16 @@ tokens created or destroyed, or not paid for by them at all. Everything else is 
 `unaccounted.csv` with the reason. `block-order.csv` is side information and accounts
 for nothing.
 
+The CSV files say what happened on chain. They contain no prices and no tax treatment;
+that is the job of the accounting software that reads them.
+
+## Privacy
+
+The scanner asks the server for the history of every address of your wallets, so the
+server operator can link all of them to each other and to your IP address. Use your own
+server if you have one. The xpubs themselves never leave your machine. The CSV files
+and the cache contain your whole wallet history; keep them as private as the wallets.
+
 ## Requirements
 
 Node.js 22.18+ or 23.6+ (the TypeScript sources are run directly, there is no build step).
@@ -278,3 +288,7 @@ To add a pattern, create a module in `src/patterns/` that exports a `Pattern` (s
 file automatically, and the transactions it matches leave `unaccounted.csv`. A pattern
 with `observer: true` sees every transaction and its rows account for nothing. When dependencies change, run `npm install` and commit the updated
 `package-lock.json`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
