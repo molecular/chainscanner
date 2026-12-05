@@ -1,5 +1,7 @@
 # chainscanner
 
+<p align="center"><img src="assets/flyer.png" alt="ChainScanner: BCH blockchain + your xpubs = CSV files" width="480"></p>
+
 Scans the Bitcoin Cash chain for the transactions of a list of xpubs, matches each
 transaction against a set of hardcoded patterns, and writes one CSV file per pattern.
 It talks to an Electrum-protocol server such as Fulcrum.
