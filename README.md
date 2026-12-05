@@ -1,6 +1,6 @@
 # chainscanner
 
-<p align="center"><img src="assets/flyer.png" alt="ChainScanner: BCH blockchain + your xpubs = CSV files" width="480"></p>
+<p align="center"><img src="assets/flyer.png" alt="ChainScanner: BCH blockchain + your xpubs = CSV files" width="720"></p>
 
 Scans the Bitcoin Cash chain for the transactions of a list of xpubs, matches each
 transaction against a set of hardcoded patterns, and writes one CSV file per pattern.
@@ -290,6 +290,11 @@ To add a pattern, create a module in `src/patterns/` that exports a `Pattern` (s
 file automatically, and the transactions it matches leave `unaccounted.csv`. A pattern
 with `observer: true` sees every transaction and its rows account for nothing. When dependencies change, run `npm install` and commit the updated
 `package-lock.json`.
+
+## Support
+
+Questions, problems and wishes for new patterns: Telegram group
+[t.me/chainscanner_bch](https://t.me/chainscanner_bch).
 
 ## License
 
