@@ -26,29 +26,30 @@ function side(contract: AnyHedgeSpend, ctx: TxContext): string {
   return sides.join('+');
 }
 
-/** Where a funded output was spent; stored in the cache, so plain JSON. */
-interface Settlement {
-  /** False if the output was spent by something that is not an AnyHedge settlement. */
-  anyHedge: boolean;
+/**
+ * Where a funded output was spent; stored in the cache, so plain JSON. Only the place is
+ * remembered, not whether it is an AnyHedge settlement: that is judged on every scan, so
+ * a contract version the scanner learns later is recognised without clearing the cache.
+ */
+interface Spend {
+  /** Absent for an address with a long history, which is not looked through. */
   txid?: string;
   /** Index of the spending input in that transaction. */
   input?: number;
 }
 
 /**
- * The settlement of the contract funded at `txid:vout`, if that output has been
- * spent. Found through the history of the contract's address.
+ * Where the output `txid:vout` was spent, if it has been. Found through the history of
+ * its address.
  */
-async function findSettlement(txid: string, vout: number, address: string, chain: ChainAccess): Promise<Settlement | undefined> {
+async function findSpend(txid: string, vout: number, address: string, chain: ChainAccess): Promise<Spend | undefined> {
   const history = await chain.addressHistory(address);
-  if (history.length > MAX_CONTRACT_HISTORY) return { anyHedge: false };
+  if (history.length > MAX_CONTRACT_HISTORY) return {};
   for (const candidate of history) {
     if (candidate === txid) continue;
     const tx = await chain.transaction(candidate);
     const input = tx.inputs.findIndex((spent) => binToHex(spent.outpointTransactionHash) === txid && spent.outpointIndex === vout);
-    if (input < 0) continue;
-    const contract = parseAnyHedgeSpend(tx.inputs[input]!.unlockingBytecode);
-    return contract ? { anyHedge: true, txid: candidate, input } : { anyHedge: false };
+    if (input >= 0) return { txid: candidate, input };
   }
   return undefined;
 }
@@ -130,11 +131,11 @@ export const anyHedge: Pattern = {
       for (const output of ctx.outputs) {
         if (output.owner || output.token || !isP2sh(output.lockingBytecode)) continue;
         const address = cashAddress(output.lockingBytecode);
-        const settlement = await chain.memo<Settlement>(`anyhedge-funding.${ctx.txid}-${output.index}`, () =>
-          findSettlement(ctx.txid, output.index, address, chain),
+        const settlement = await chain.memo<Spend>(`anyhedge-spend.${ctx.txid}-${output.index}`, () =>
+          findSpend(ctx.txid, output.index, address, chain),
         );
-        if (!settlement?.anyHedge) continue;
-        const settling = await chain.transaction(settlement.txid!);
+        if (settlement?.txid === undefined) continue;
+        const settling = await chain.transaction(settlement.txid);
         const contract = parseAnyHedgeSpend(settling.inputs[settlement.input!]!.unlockingBytecode);
         if (!contract) continue;
         rows.push(
