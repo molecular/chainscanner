@@ -24,6 +24,7 @@ export interface Config {
 }
 
 export interface XpubEntry {
+  /** The xpub; for type `electrum_old` the master public key, for type `address` a single address. */
   xpub: string;
   walletName: string;
   /** Wallet type, selects the derivation scheme (see derive.ts). */

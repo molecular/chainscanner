@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { beforeCutoff, spendingOrder } from '../src/scanner.ts';
+import { beforeCutoff, emptyStats, scanTransactions, spendingOrder } from '../src/scanner.ts';
 import { dropFromCutoff } from '../src/tiers.ts';
 import type { Row } from '../src/types.ts';
 import type { TxContext } from '../src/types.ts';
@@ -54,4 +54,23 @@ test('cutoff: rows of later events and rows without a time are dropped', () => {
   dropFromCutoff(rows, 2000);
   assert.deepEqual(rows.get('one'), [at(1999), at(5)]);
   assert.deepEqual(rows.get('two'), []);
+});
+
+test('an address wallet is asked for exactly its addresses, an xpub wallet up to the gap limit', async () => {
+  // Made-up data: two addresses of one wallet, and the master key of BIP32 test vector 2. Nothing has a history.
+  const entries = [
+    { xpub: 'bitcoincash:qzs6rgdp5xs6rgdp5xs6rgdp5xs6rgdp5y2hnh7c8y', walletName: 'old', type: 'address' },
+    { xpub: 'bitcoincash:qzg6rgdp5xs6rgdp5xs6rgdp5xs6rgdp5y2uhfq2gc', walletName: 'old', type: 'address' },
+  ];
+  const asked: string[] = [];
+  const electrum = { history: async (address: string) => (asked.push(address), []) } as unknown as Parameters<typeof scanTransactions>[1];
+  const scan = (list: typeof entries) =>
+    scanTransactions(list, electrum, async () => 0, { transaction: async () => { throw new Error('nothing to fetch'); }, prefetch: async () => {} }, { gapLimit: 5, concurrency: 2 }, emptyStats());
+  for await (const _ of scan(entries)) assert.fail('no transactions expected');
+  assert.deepEqual(asked, entries.map((entry) => entry.xpub));
+
+  asked.length = 0;
+  const M = 'xpub661MyMwAqRbcFW31YEwpkMuc5THy2PSt5bDMsktWQcFF8syAmRUapSCGu8ED9W6oDMSgv6Zz8idoc4a6mr8BDzTJY47LJhkJ8UB7WEGuduB';
+  for await (const _ of scan([{ xpub: M, walletName: 'hd', type: 'ec' }])) assert.fail('no transactions expected');
+  assert.equal(asked.length, 10); // 5 on each of the two chains
 });

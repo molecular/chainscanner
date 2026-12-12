@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodeHdPublicKey, deriveHdPublicNodeChild, encodeLockingBytecodeP2pkh, hash160 } from '@bitauth/libauth';
+import { base58AddressToLockingBytecode, decodeHdPublicKey, deriveHdPublicNodeChild, encodeLockingBytecodeP2pkh, hash160, lockingBytecodeToBase58Address } from '@bitauth/libauth';
 import { cashAddress, createDeriver } from '../src/derive.ts';
 import { parseXpubsCsv } from '../src/xpubs.ts';
 
@@ -34,4 +34,41 @@ test('xpubs csv parsing', () => {
   ]);
   assert.throws(() => parseXpubsCsv(`xpub,wallet_name\n${M},main\n`), /missing column\(s\): type/);
   assert.throws(() => parseXpubsCsv(`xpub,wallet_name,type\n${M},main,trezor\n`), /row 2: unknown type 'trezor'/);
+});
+
+test('address wallets are one address, given as CashAddress with or without prefix or as legacy address', () => {
+  // Made-up address: the hash is 20 times a1.
+  const withPrefix = 'bitcoincash:qzs6rgdp5xs6rgdp5xs6rgdp5xs6rgdp5y2hnh7c8y';
+  const deriver = createDeriver({ xpub: withPrefix, type: 'address' });
+  assert.deepEqual(deriver.chains, [0]);
+  assert.equal(deriver.count, 1);
+  const derived = deriver.derive(0, 0);
+  assert.equal(derived.address, withPrefix);
+  assert.deepEqual(derived.lockingBytecode, encodeLockingBytecodeP2pkh(new Uint8Array(20).fill(0xa1)));
+
+  assert.equal(createDeriver({ xpub: withPrefix.split(':')[1]!, type: 'address' }).derive(0, 0).address, withPrefix);
+  const legacy = lockingBytecodeToBase58Address(derived.lockingBytecode, 'mainnet');
+  assert.ok(typeof legacy === 'string' && legacy.startsWith('1'));
+  assert.equal(createDeriver({ xpub: legacy, type: 'address' }).derive(0, 0).address, withPrefix);
+
+  assert.throws(() => createDeriver({ xpub: 'nonsense', type: 'address' }), /invalid address/);
+  assert.throws(() => createDeriver({ xpub: M, type: 'address' }), /invalid address/);
+});
+
+test('electrum_old wallets derive from the old master public key', () => {
+  // Test vector of Electrum's own tests (old seed "powerful random nobody notice nothing important anyway look away hidden message over").
+  const mpk = 'e9d4b7866dd1e91c862aebf62a49548c7dbf7bcc6e4b7b8c9da820c7737968df9c09d5a3e271dc814a29981f81b3faaf2737b551ef5dcc6189cf0f8252c442b3';
+  const deriver = createDeriver({ xpub: mpk, type: 'electrum_old' });
+  assert.deepEqual(deriver.chains, [0, 1]);
+  const locking = (legacy: string) => {
+    const decoded = base58AddressToLockingBytecode(legacy);
+    assert.ok(typeof decoded !== 'string');
+    return decoded.bytecode;
+  };
+  assert.deepEqual(deriver.derive(0, 0).lockingBytecode, locking('1FJEEB8ihPMbzs2SkLmr37dHyRFzakqUmo'));
+  assert.deepEqual(deriver.derive(1, 0).lockingBytecode, locking('1KRW8pH6HFHZh889VDq6fEKvmrsmApwNfe'));
+  assert.match(deriver.derive(0, 0).address, /^bitcoincash:q/);
+
+  assert.throws(() => createDeriver({ xpub: M, type: 'electrum_old' }), /invalid master public key/);
+  assert.throws(() => createDeriver({ xpub: '00'.repeat(64), type: 'electrum_old' }).derive(0, 0), /invalid master public key/);
 });

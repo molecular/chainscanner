@@ -183,13 +183,14 @@ export async function* scanTransactions(
   const owners = new Map<string, Owner>();
   const heights = new Map<string, number>();
 
-  // 1. Walk each derivation chain until `gapLimit` consecutive unused addresses.
+  // 1. Walk each derivation chain until `gapLimit` consecutive unused addresses (or to its end, if it has one).
   for (const entry of entries) {
     const deriver = createDeriver(entry);
     for (const chain of deriver.chains) {
       let unused = 0;
-      for (let start = 0; unused < options.gapLimit; start += options.gapLimit) {
-        const batch = Array.from({ length: options.gapLimit }, (_, i) => deriver.derive(chain, start + i));
+      const count = deriver.count ?? Infinity;
+      for (let start = 0; unused < options.gapLimit && start < count; start += options.gapLimit) {
+        const batch = Array.from({ length: Math.min(options.gapLimit, count - start) }, (_, i) => deriver.derive(chain, start + i));
         const histories = await mapLimit(batch, options.concurrency, (derived) => electrum.history(derived.address));
         batch.forEach((derived, i) => {
           const history = histories[i]!;

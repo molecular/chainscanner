@@ -79,6 +79,19 @@ Use `npm ci`, not `npm install`: it installs exactly the versions in
    `type` selects how addresses are derived from the xpub. `ec` is an Electron Cash
    standard wallet (receive addresses at `0/i`, change at `1/i`, P2PKH).
 
+   `electrum_old` is a wallet from before BIP32 ("classic" in Electron Cash): the `xpub`
+   column holds its master public key, 128 hex characters.
+
+   A wallet without an xpub (imported addresses or keys) is listed address by address:
+   type `address`, with the address in the `xpub` column (CashAddress with or without
+   the `bitcoincash:` prefix, or a legacy address). Rows with the same `wallet_name`
+   form one wallet:
+
+   ```csv
+   bitcoincash:qq...,oldwallet,address
+   bitcoincash:qr...,oldwallet,address
+   ```
+
 `config.ts` and `xpubs.csv` in the repository root are ignored by git.
 
 ## Run
