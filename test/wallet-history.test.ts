@@ -34,27 +34,27 @@ function context(spends: [owner: string, sats: bigint][], outputs: Output[], hei
 }
 
 const rows = async (ctx: ReturnType<typeof context>) =>
-  (await walletHistory.match(ctx, chain)).map((row) => [row.wallet_name, row.bch_delta, row.tx_fee_bch]);
+  (await walletHistory.match(ctx, chain)).map((row) => [row.wallet_name, row.bch_delta, row.tx_fee_bch, row.owns_all_inputs]);
 
 test('wallet-history: a payment to someone else includes the fee, and the fee is listed', async () => {
   const ctx = context([[ALICE, 10000n]], [pays(STRANGER, 6000n), pays(ALICE, 3800n)]);
-  assert.deepEqual(await rows(ctx), [['alice', '-0.00006200', '0.00000200']]);
+  assert.deepEqual(await rows(ctx), [['alice', '-0.00006200', '0.00000200', 'true']]);
 });
 
-test('wallet-history: a receipt has no fee', async () => {
+test('wallet-history: a receipt lists the fee the sender paid', async () => {
   const ctx = context([[STRANGER, 10000n]], [pays(ALICE, 6000n), pays(STRANGER, 3800n)]);
-  assert.deepEqual(await rows(ctx), [['alice', '0.00006000', null]]);
+  assert.deepEqual(await rows(ctx), [['alice', '0.00006000', '0.00000200', 'false']]);
 });
 
-test('wallet-history: one wallet pays another: a row for each, the fee on the payer only', async () => {
+test('wallet-history: one wallet pays another: a row for each, only the payer owns all inputs', async () => {
   const ctx = context([[ALICE, 10000n]], [pays(BOB, 6000n), pays(ALICE, 3800n)]);
   assert.deepEqual(await rows(ctx), [
-    ['alice', '-0.00006200', '0.00000200'],
-    ['bob', '0.00006000', null],
+    ['alice', '-0.00006200', '0.00000200', 'true'],
+    ['bob', '0.00006000', '0.00000200', 'false'],
   ]);
 });
 
-test('wallet-history: two wallets pay together: no fee on either row', async () => {
+test('wallet-history: two wallets pay together: the whole fee on both rows, neither owns all inputs', async () => {
   const ctx = context(
     [
       [ALICE, 10000n],
@@ -63,12 +63,12 @@ test('wallet-history: two wallets pay together: no fee on either row', async () 
     [pays(STRANGER, 14800n)],
   );
   assert.deepEqual(await rows(ctx), [
-    ['alice', '-0.00010000', null],
-    ['bob', '-0.00005000', null],
+    ['alice', '-0.00010000', '0.00000200', 'false'],
+    ['bob', '-0.00005000', '0.00000200', 'false'],
   ]);
 });
 
-test('wallet-history: a wallet that pays together with a stranger gets no fee', async () => {
+test('wallet-history: a wallet that pays together with a stranger gets the whole fee, marked as not paid alone', async () => {
   const ctx = context(
     [
       [ALICE, 10000n],
@@ -76,7 +76,7 @@ test('wallet-history: a wallet that pays together with a stranger gets no fee', 
     ],
     [pays(STRANGER, 14800n)],
   );
-  assert.deepEqual(await rows(ctx), [['alice', '-0.00010000', null]]);
+  assert.deepEqual(await rows(ctx), [['alice', '-0.00010000', '0.00000200', 'false']]);
 });
 
 test('wallet-history: a transaction that leaves the balance unchanged is listed with 0', async () => {
@@ -87,12 +87,12 @@ test('wallet-history: a transaction that leaves the balance unchanged is listed 
     ],
     [pays(ALICE, 10000n), pays(STRANGER, 4800n)],
   );
-  assert.deepEqual(await rows(ctx), [['alice', '0.00000000', null]]);
+  assert.deepEqual(await rows(ctx), [['alice', '0.00000000', '0.00000200', 'false']]);
 });
 
 test('wallet-history: newly mined coins have no fee', async () => {
   const ctx = context([], [pays(ALICE, 625000000n)]);
-  assert.deepEqual(await rows(ctx), [['alice', '6.25000000', null]]);
+  assert.deepEqual(await rows(ctx), [['alice', '6.25000000', null, 'false']]);
 });
 
 test('wallet-history: an unconfirmed transaction is left out', async () => {

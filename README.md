@@ -352,9 +352,14 @@ for another moment give a time with an offset, e.g. `2026-01-01T00:00:00+01:00`.
   wallet: one row per confirmed transaction and wallet, also when the wallet's BCH
   balance did not change (`bch_delta` 0, e.g. a token transfer paid for by someone
   else). `bch_delta` is the wallet's own BCH balance change; a payment includes the
-  fee. A transaction between two scanned wallets has a row for each. Unlike in the
-  other files, `tx_fee_bch` is only set on the row of a wallet that owns every input,
-  i.e. paid the fee alone, and is empty otherwise. Tokens are not listed here.
+  fee. A transaction between two scanned wallets has a row for each. `tx_fee_bch` is
+  the fee of the whole transaction, whoever paid it. `owns_all_inputs` is `true` when
+  the wallet owns every input: only then is it certain that this wallet paid the fee,
+  and paid it alone. For a transaction with inputs of several owners the chain does not
+  say who paid; that depends on the protocol (in a CashFusion each player's loss is its
+  share, in a swap the wallet pays everything, a crowdfunding pledge pays nothing). The
+  wallet's share is never more than what it lost (`-bch_delta`). Tokens are not listed
+  here.
 
 ## Development
 
