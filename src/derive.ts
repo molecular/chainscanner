@@ -1,5 +1,7 @@
 import {
   base58AddressToLockingBytecode,
+  base58ToBin,
+  binToBase58,
   cashAddressToLockingBytecode,
   decodeHdPublicKey,
   deriveHdPublicNodeChild,
@@ -57,8 +59,22 @@ function electronCash(root: HdPublicNodeValid): Deriver {
   };
 }
 
+/**
+ * The xpub with the parent fingerprint and child index set to zero. Some wallets export an
+ * account xpub that claims depth zero but still names a parent or child index; strict decoders
+ * refuse that. Neither field plays a part in deriving addresses.
+ */
+function withoutOrigin(xpub: string): string {
+  const bytes = base58ToBin(xpub);
+  if (typeof bytes === 'string' || bytes.length !== 82) return xpub;
+  const payload = bytes.slice(0, 78);
+  payload.fill(0, 5, 13);
+  return binToBase58(Uint8Array.from([...payload, ...sha256.hash(sha256.hash(payload)).slice(0, 4)]));
+}
+
 function electronCashXpub(xpub: string): Deriver {
-  const decoded = decodeHdPublicKey(xpub);
+  let decoded = decodeHdPublicKey(xpub);
+  if (typeof decoded === 'string' && decoded.includes('depth of zero')) decoded = decodeHdPublicKey(withoutOrigin(xpub));
   if (typeof decoded === 'string') throw new Error(`invalid xpub: ${decoded}`);
   return electronCash(decoded.node);
 }

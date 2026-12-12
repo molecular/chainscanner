@@ -185,7 +185,12 @@ export async function* scanTransactions(
 
   // 1. Walk each derivation chain until `gapLimit` consecutive unused addresses (or to its end, if it has one).
   for (const entry of entries) {
-    const deriver = createDeriver(entry);
+    let deriver;
+    try {
+      deriver = createDeriver(entry);
+    } catch (error) {
+      throw new Error(`wallet ${entry.walletName}: ${error instanceof Error ? error.message : error}`);
+    }
     for (const chain of deriver.chains) {
       let unused = 0;
       const count = deriver.count ?? Infinity;

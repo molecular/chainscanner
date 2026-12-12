@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { base58AddressToLockingBytecode, decodeHdPublicKey, deriveHdPublicNodeChild, encodeLockingBytecodeP2pkh, hash160, lockingBytecodeToBase58Address } from '@bitauth/libauth';
+import { base58AddressToLockingBytecode, base58ToBin, binToBase58, sha256, decodeHdPublicKey, deriveHdPublicNodeChild, encodeLockingBytecodeP2pkh, hash160, lockingBytecodeToBase58Address } from '@bitauth/libauth';
 import { cashAddress, createDeriver } from '../src/derive.ts';
 import { parseXpubsCsv } from '../src/xpubs.ts';
 
@@ -71,4 +71,17 @@ test('electrum_old wallets derive from the old master public key', () => {
 
   assert.throws(() => createDeriver({ xpub: M, type: 'electrum_old' }), /invalid master public key/);
   assert.throws(() => createDeriver({ xpub: '00'.repeat(64), type: 'electrum_old' }).derive(0, 0), /invalid master public key/);
+});
+
+test('an xpub that claims depth zero but names a parent or child index is accepted', () => {
+  // The master key of the test vector with a child index of 0x80000000 written into it, as some wallets export account keys.
+  const bytes = base58ToBin(M);
+  assert.ok(typeof bytes !== 'string');
+  const payload = bytes.slice(0, 78);
+  payload[9] = 0x80;
+  const odd = binToBase58(Uint8Array.from([...payload, ...sha256.hash(sha256.hash(payload)).slice(0, 4)]));
+  assert.notEqual(odd, M);
+  assert.equal(createDeriver({ xpub: odd, type: 'ec' }).derive(0, 3).address, createDeriver({ xpub: M, type: 'ec' }).derive(0, 3).address);
+  // A damaged key is still refused.
+  assert.throws(() => createDeriver({ xpub: `${odd.slice(0, -1)}${odd.endsWith('1') ? '2' : '1'}`, type: 'ec' }), /invalid xpub/);
 });
