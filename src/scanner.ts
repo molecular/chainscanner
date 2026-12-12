@@ -271,7 +271,7 @@ export async function* scanTransactions(
       }
       addresses = [];
       for (const chain of deriver.chains) {
-        addresses.push(...(await walkChain(deriver, chain, gapLimit, options.concurrency, electrum)));
+        for (const address of await walkChain(deriver, chain, gapLimit, options.concurrency, electrum)) addresses.push(address);
         log(`${entry.walletName} chain ${chain}: scanned`);
       }
       if (keep) {

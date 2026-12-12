@@ -67,7 +67,10 @@ export async function scan(
       await matchTiers(tiers, ctx, chain, rows);
     }
     for (const pattern of patterns) {
-      if (pattern.finish) rows.get(pattern.name)!.push(...(await pattern.finish(rows, chain)));
+      if (!pattern.finish) continue;
+      // One by one: a spread of this many rows (every used address) overflows the call stack.
+      const own = rows.get(pattern.name)!;
+      for (const row of await pattern.finish(rows, chain)) own.push(row);
     }
   } finally {
     await electrum.disconnect();
