@@ -74,3 +74,14 @@ test('an address wallet is asked for exactly its addresses, an xpub wallet up to
   for await (const _ of scan([{ xpub: M, walletName: 'hd', type: 'ec' }])) assert.fail('no transactions expected');
   assert.equal(asked.length, 10); // 5 on each of the two chains
 });
+
+test('a transaction read from the cache decodes to the same as with the library, and bad hex is refused', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { decodeTransactionBCH, hexToBin } = await import('@bitauth/libauth');
+  const { decodeTx } = await import('../src/context.ts');
+  const file = new URL('./fixtures/1fce72683f983f51197acabae7d7fd949dac8a94184e177484bac0248f9543ec_pool_creation.txn', import.meta.url);
+  const { hex } = JSON.parse(readFileSync(file, 'utf8')) as { hex: string };
+  assert.deepEqual(decodeTx(hex), decodeTransactionBCH(hexToBin(hex)));
+  assert.throws(() => decodeTx(`${hex.slice(0, 10)}zz${hex.slice(12)}`), /cannot decode transaction/);
+  assert.throws(() => decodeTx(hex.slice(0, -1)), /cannot decode transaction/);
+});

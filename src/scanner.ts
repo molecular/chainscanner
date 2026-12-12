@@ -182,6 +182,8 @@ export async function* scanTransactions(
   const log = options.log ?? (() => {});
   const owners = new Map<string, Owner>();
   const heights = new Map<string, number>();
+  const seconds = (since: number) => `${((Date.now() - since) / 1000).toFixed(0)} s`;
+  const started = Date.now();
 
   // 1. Walk each derivation chain until `gapLimit` consecutive unused addresses (or to its end, if it has one).
   for (const entry of entries) {
@@ -226,7 +228,8 @@ export async function* scanTransactions(
     log(`cutoff ${new Date(options.cutoff * 1000).toISOString()}: ${all - ordered.length} later transactions left out`);
   }
   stats.transactions = ordered.length;
-  log(`${stats.addressesUsed} used addresses, ${ordered.length} transactions`);
+  log(`${stats.addressesUsed} used addresses, ${ordered.length} transactions (addresses took ${seconds(started)})`);
+  const processing = Date.now();
 
   // 3. Resolve and yield in chain order, loading a window of transactions ahead.
   const load = async ({ txid, height }: { txid: string; height: number }): Promise<TxContext> => {
@@ -250,5 +253,6 @@ export async function* scanTransactions(
     start = end;
     log(`processed ${end}/${ordered.length} transactions`);
   }
+  log(`transactions took ${seconds(processing)}`);
   return stats;
 }
