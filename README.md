@@ -240,7 +240,9 @@ for another moment give a time with an offset, e.g. `2026-01-01T00:00:00+01:00`.
   includes the fee; `tx_fee_bch` is set on the rows of wallets that paid for the
   transaction. A token transfer also has a BCH row for the BCH that travels with the
   tokens. `internal` is `true` when nothing went to anyone else (between own addresses
-  or scanned wallets); then both sides have a row. `counterparty_addresses` lists up to
+  or scanned wallets); then both sides have a row. A transaction that changes no balance
+  at all (coins moved between own addresses without a fee) has a row with a `bch_delta`
+  of 0 for each wallet that paid. `counterparty_addresses` lists up to
   10 addresses of the other side.
 
 - `token-genesis.csv`: one row per category created. `token_amount` / `nft_count` are what

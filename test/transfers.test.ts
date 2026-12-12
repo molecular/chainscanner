@@ -80,6 +80,21 @@ test('between two scanned wallets: one row each, marked internal', async () => {
   ]);
 });
 
+test('coins moved between own addresses without a fee: a row with a delta of 0, and nothing left unaccounted', async () => {
+  const ctx = context([out(100000n, A)], [out(40000n, A), out(60000n, A)]);
+  assert.deepEqual(pick(await bchTransfers.match(ctx, chain), 'wallet_name', 'direction', 'bch_delta', 'tx_fee_bch', 'internal'), [
+    ['alice', 'send', '0.00000000', '0.00000000', 'true'],
+  ]);
+  const patterns = [bchTransfers, tokenTransfers, unaccounted];
+  const rows = new Map<string, Row[]>(patterns.map((pattern) => [pattern.name, []]));
+  await matchTiers(groupTiers(patterns), ctx, chain, rows);
+  dropClaimed(patterns, rows);
+  assert.deepEqual([...rows].map(([name, list]) => [name, list.length]), [['bch-transfers', 1], ['token-transfers', 0], ['unaccounted', 0]]);
+  // A wallet whose coins only pass through while another one pays the fee has no row, as before.
+  const tokens = context([out(1000n, A, 50n), out(5000n, B)], [out(1000n, A, 50n), out(4000n, B)]);
+  assert.deepEqual(pick(await bchTransfers.match(tokens, chain), 'wallet_name', 'bch_delta'), [['bob', '-0.00001000']]);
+});
+
 test('tokens sent: a token row, and a BCH row for the BCH that goes with them', async () => {
   const ctx = context([out(1000n, A, 500n), out(50000n, A)], [out(1000n, OTHER, 200n), out(1000n, A, 300n), out(48000n, A)]);
   const tokens = await tokenTransfers.match(ctx, chain);

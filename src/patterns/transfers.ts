@@ -100,7 +100,9 @@ const inOrder = (columns: readonly string[], row: Row): Row => Object.fromEntrie
 /**
  * BCH sent or received in a plain transfer: a transaction that no other pattern
  * recognised and that is either paid for entirely by scanned wallets or only pays to
- * them. One row per wallet whose BCH balance changed.
+ * them. One row per wallet whose BCH balance changed. A transaction that changes no
+ * balance at all (coins moved between own addresses without a fee) has a row for each
+ * wallet that paid, with a `bch_delta` of 0.
  *
  * `bch_delta` is the change of the wallet's balance, fee included. `tx_fee_bch` is the
  * fee of the whole transaction, on the rows of the wallets that paid for it.
@@ -112,12 +114,15 @@ export const bchTransfers: Pattern = {
   tier: 2,
   columns: ['txid', 'height', 'timestamp', 'wallet_name', 'direction', 'bch_delta', 'tx_fee_bch', 'internal', 'counterparty_addresses'],
   match(ctx) {
-    return plainTransfer(ctx)
-      .filter(({ change }) => change.satoshis !== 0n)
+    const transfers = plainTransfer(ctx);
+    const unchanged = (change: WalletChange) => change.satoshis === 0n && [...change.tokens.values()].every((token) => token.amount === 0n && token.nfts === 0);
+    const nothingChanged = transfers.every(({ change }) => unchanged(change));
+    return transfers
+      .filter(({ change }) => change.satoshis !== 0n || (nothingChanged && change.funded))
       .map(({ change, base }) =>
         inOrder(this.columns, {
           ...base,
-          direction: direction(change.satoshis),
+          direction: change.funded && change.satoshis === 0n ? 'send' : direction(change.satoshis),
           bch_delta: bch(change.satoshis),
           tx_fee_bch: change.funded ? bch(ctx.fee) : null,
         }),
