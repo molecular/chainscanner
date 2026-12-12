@@ -34,6 +34,14 @@ test('xpubs csv parsing', () => {
   ]);
   assert.throws(() => parseXpubsCsv(`xpub,wallet_name\n${M},main\n`), /missing column\(s\): type/);
   assert.throws(() => parseXpubsCsv(`xpub,wallet_name,type\n${M},main,trezor\n`), /row 2: unknown type 'trezor'/);
+  // An optional gap_limit column: a number for this wallet, empty for the default of the config.
+  assert.deepEqual(parseXpubsCsv(`xpub,wallet_name,type,gap_limit\n${M},busy,ec,100\n${M_0},quiet,ec,\n`), [
+    { xpub: M, walletName: 'busy', type: 'ec', gapLimit: 100 },
+    { xpub: M_0, walletName: 'quiet', type: 'ec' },
+  ]);
+  for (const bad of ['0', '-5', '2.5', 'many']) {
+    assert.throws(() => parseXpubsCsv(`xpub,wallet_name,type,gap_limit\n${M},main,ec,${bad}\n`), /row 2: gap_limit/, bad);
+  }
 });
 
 test('address wallets are one address, given as CashAddress with or without prefix or as legacy address', () => {

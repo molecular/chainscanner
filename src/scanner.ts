@@ -185,7 +185,7 @@ export async function* scanTransactions(
   const seconds = (since: number) => `${((Date.now() - since) / 1000).toFixed(0)} s`;
   const started = Date.now();
 
-  // 1. Walk each derivation chain until `gapLimit` consecutive unused addresses (or to its end, if it has one).
+  // 1. Walk each derivation chain until the wallet's gap limit of consecutive unused addresses (or to its end, if it has one).
   for (const entry of entries) {
     let deriver;
     try {
@@ -196,8 +196,9 @@ export async function* scanTransactions(
     for (const chain of deriver.chains) {
       let unused = 0;
       const count = deriver.count ?? Infinity;
-      for (let start = 0; unused < options.gapLimit && start < count; start += options.gapLimit) {
-        const batch = Array.from({ length: Math.min(options.gapLimit, count - start) }, (_, i) => deriver.derive(chain, start + i));
+      const gapLimit = entry.gapLimit ?? options.gapLimit;
+      for (let start = 0; unused < gapLimit && start < count; start += gapLimit) {
+        const batch = Array.from({ length: Math.min(gapLimit, count - start) }, (_, i) => deriver.derive(chain, start + i));
         const histories = await mapLimit(batch, options.concurrency, (derived) => electrum.history(derived.address));
         batch.forEach((derived, i) => {
           const history = histories[i]!;

@@ -107,6 +107,16 @@ Use `npm ci`, not `npm install`: it installs exactly the versions in
    bitcoincash:qr...,oldwallet,address
    ```
 
+   An optional fourth column `gap_limit` sets the gap limit for one wallet, e.g. for a
+   wallet that hands out many addresses that are never paid; leave it empty for the
+   `gapLimit` of the config:
+
+   ```csv
+   xpub,wallet_name,type,gap_limit
+   xpub6...,mywallet,ec,
+   xpub6...,shop,ec,100
+   ```
+
 `config.ts` and `xpubs.csv` in the repository root are ignored by git.
 
 ## Run
