@@ -18,7 +18,8 @@ function side(contract: AnyHedgeSpend, ctx: TxContext): string {
       output?.owner ? [binToHex(output.lockingBytecode)] : [],
     ),
   );
-  const p2pkh = (publicKey: string) => binToHex(encodeLockingBytecodeP2pkh(hash160(hexToBin(publicKey))));
+  // A lock script or public key that is not known (v0.10) is empty and matches nothing.
+  const p2pkh = (publicKey: string) => (publicKey === '' ? '' : binToHex(encodeLockingBytecodeP2pkh(hash160(hexToBin(publicKey)))));
   const sides = [];
   if (own.has(contract.shortLockScript) || own.has(p2pkh(contract.shortPublicKey))) sides.push('short');
   if (own.has(contract.longLockScript) || own.has(p2pkh(contract.longPublicKey))) sides.push('long');
@@ -53,7 +54,7 @@ async function findSettlement(txid: string, vout: number, address: string, chain
 }
 
 /**
- * AnyHedge contracts (v0.11 and v0.12) the scanned wallets took part in, in up to two rows:
+ * AnyHedge contracts (v0.10 to v0.12) the scanned wallets took part in, in up to two rows:
  *  - `funding`: a wallet pays into the contract. Only when the wallet funds the
  *    contract itself; if it paid a service that funds on its behalf, that payment is
  *    a plain transfer and there is no funding row.

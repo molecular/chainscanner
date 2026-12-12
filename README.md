@@ -19,7 +19,7 @@ Patterns so far:
 | `paryon-staking.csv` | ParyonUSD stability pool: PUSD staked, yield claimed, PUSD unstaked |
 | `moria-loans.csv` | event of a Moria (MUSD) loan of a scanned wallet, from borrowing to its end |
 | `moria-redemptions.csv` | someone else's Moria loan redeemed or liquidated by a scanned wallet |
-| `anyhedge.csv` | AnyHedge contract (v0.11, v0.12) funded by or settled to a scanned wallet |
+| `anyhedge.csv` | AnyHedge contract (v0.10 to v0.12) funded by or settled to a scanned wallet |
 | `tapswap.csv` | TapSwap offer created, cancelled or taken |
 | `fundme.csv` | FundMe.cash pledge made or refunded |
 | `bchguru.csv` | BCH Guru event prediction: offer made, refunded, matched, paid out |
@@ -258,7 +258,8 @@ for another moment give a time with an offset, e.g. `2026-01-01T00:00:00+01:00`.
   `mutual`. A contract is recognised by its code when it is spent, so the funding row
   appears only after settlement; until then the funding is in `unaccounted.csv`. If the
   wallet paid a service that funds the contract on its behalf, that payment is a plain
-  transfer and there is no funding row. Contracts older than v0.11 are not recognised;
+  transfer and there is no funding row. v0.10 contracts (2020/21) count in block heights,
+  so their `maturity_timestamp` is empty. Contracts older than v0.10 are not recognised;
   their payouts show up as plain receives.
 
 - `tapswap.csv` covers TapSwap offers (announced with an `MPSW` OP_RETURN): the maker

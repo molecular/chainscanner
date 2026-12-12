@@ -60,6 +60,45 @@ test('contract recognised from its spend: version, parameters, how it ended', ()
   assert.deepEqual([v12.version, v12.settlementType, v12.payoutSats, v12.longLockScript], ['v0.12', 'maturation', 4999253n, LONG_LOCK]);
 });
 
+// v0.10: the published contract code, made-up parameters.
+const V010 =
+  '5a79009c635b795d797ea9885c7a5b7aad5b7a5b7aad6d6d6d6d6d51675a7a519d5a79547f7701207f01207f7701247f82012894' +
+  '7f7701207f757b7baa887b5c795e797e5f797ea98801117a0111795f7abb5d7a5e7a6e7c828c7f755e7aa87bbbad5c79547f7776' +
+  '01247f77527f75815e7a547f75817b547f75817800a0697c5a79a35979a47804ff64cd1d9f6978b175785c7a5d798ba5697c5b7a' +
+  '9f637659798b5b79a591696778519d685479789657797c54807e81557a527997577a827754527982779478a3007880537a54807e' +
+  '817b7b94537a7c7f778196935479a3547a789402220258805857798277945779547a5279807e5279855a7a7e577a547a537a807e' +
+  '7b85577a7e537a7b7b7eaa886d6d5168';
+// maturityHeight 660000, earliestLiquidationHeight 659900, liquidation prices, no truncation, payout 5000000 sats, units, two hashes.
+const redeem010 = ['20120a', 'bc110a', 'a861', '204e', '', '', '404b4c', '00ca9a3b', '11'.repeat(20), '22'.repeat(20)].map(push).join('') + V010;
+/** An oracle message: price(4) + block height(4) + block hash(32) + two sequences and a timestamp. */
+const message010 = (height: string) => `50c30000${height}${'ab'.repeat(32)}0100050000000d0c8f5f`;
+const lock = (hex: string) => push(`${(hex.length / 2).toString(16).padStart(2, '0')}${hex}`);
+const payout010 = (height: string) =>
+  hexToBin(
+    push('aa'.repeat(64)) + push(message010(height)) + push(`02${'0d'.repeat(32)}`) + push('bb'.repeat(65)) + push(`02${'0c'.repeat(32)}`) +
+      lock(LONG_LOCK) + lock(SHORT_LOCK) + push('ee'.repeat(300)) + '51' + push(redeem010),
+  );
+const mutual010 = hexToBin(push('aa'.repeat(65)) + push('bb'.repeat(65)) + push(LONG_KEY) + push(SHORT_KEY) + '00' + push(redeem010));
+
+test('v0.10 contracts: lock scripts come from the payout, block heights decide how it ended', () => {
+  assert.deepEqual(parseAnyHedgeSpend(payout010('20120a00')), {
+    version: 'v0.10',
+    settlementType: 'maturation',
+    shortLockScript: SHORT_LOCK,
+    longLockScript: LONG_LOCK,
+    shortPublicKey: '',
+    longPublicKey: '',
+    payoutSats: 5000000n,
+    startTimestamp: null,
+    maturityTimestamp: null,
+  });
+  assert.equal(parseAnyHedgeSpend(payout010('1f120a00'))!.settlementType, 'liquidation');
+  const redeemed = parseAnyHedgeSpend(mutual010)!;
+  assert.deepEqual([redeemed.settlementType, redeemed.shortPublicKey, redeemed.longPublicKey, redeemed.shortLockScript], ['mutual', SHORT_KEY, LONG_KEY, '']);
+  // The code with a parameter missing is not the contract.
+  assert.equal(parseAnyHedgeSpend(hexToBin('51' + push(redeem010.slice(8)))), undefined);
+});
+
 test('not AnyHedge: other scripts, or the code with the wrong number of parameters', () => {
   assert.equal(parseAnyHedgeSpend(hexToBin(push('aa'.repeat(65)) + push(`02${'10'.repeat(32)}`))), undefined);
   assert.equal(parseAnyHedgeSpend(hexToBin('51' + push(push(MATURITY) + V011))), undefined);
