@@ -39,6 +39,12 @@ test('xpubs csv parsing', () => {
     { xpub: M, walletName: 'busy', type: 'ec', gapLimit: 100 },
     { xpub: M_0, walletName: 'quiet', type: 'ec' },
   ]);
+  // An optional frozen column: true, false or empty.
+  assert.deepEqual(
+    parseXpubsCsv(`xpub,wallet_name,type,gap_limit,frozen\n${M},old,ec,,true\n${M_0},live,ec,,false\n${M_0},live2,ec,,\n`).map((entry) => entry.frozen),
+    [true, undefined, undefined],
+  );
+  assert.throws(() => parseXpubsCsv(`xpub,wallet_name,type,frozen\n${M},main,ec,yes\n`), /row 2: frozen/);
   for (const bad of ['0', '-5', '2.5', 'many']) {
     assert.throws(() => parseXpubsCsv(`xpub,wallet_name,type,gap_limit\n${M},main,ec,${bad}\n`), /row 2: gap_limit/, bad);
   }

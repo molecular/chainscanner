@@ -3,24 +3,27 @@ import { parseArgs } from 'node:util';
 import { loadConfig } from './config.ts';
 import { patterns, scan, writeCsv } from './index.ts';
 
-const USAGE = `Usage: node src/cli.ts [--config <path>] [--cutoff <date>]
+const USAGE = `Usage: node src/cli.ts [--config <path>] [--cutoff <date>] [--refresh-frozen]
 
   --config <path>  Config file to use (default: config.ts next to package.json).
                    Relative paths inside it are relative to the config file.
   --cutoff <date>  Only report what happened before this date (00:00 UTC), e.g. 2026-01-01.
                    Overrides cutoffDate of the config file.
+  --refresh-frozen Ask the server about frozen wallets too (see README), and keep the new answer.
   --help           Show this help.`;
 
 const log = (message: string) => console.error(message);
 
 try {
-  const { values } = parseArgs({ options: { config: { type: 'string' }, cutoff: { type: 'string' }, help: { type: 'boolean' } } });
+  const { values } = parseArgs({
+    options: { config: { type: 'string' }, cutoff: { type: 'string' }, 'refresh-frozen': { type: 'boolean' }, help: { type: 'boolean' } },
+  });
   if (values.help) {
     console.log(USAGE);
   } else {
     const config = await loadConfig(values.config ?? fileURLToPath(new URL('../config.ts', import.meta.url)));
     if (values.cutoff !== undefined) config.cutoffDate = values.cutoff;
-    const { rows, stats } = await scan(config, { log });
+    const { rows, stats } = await scan(config, { log, refreshFrozen: values['refresh-frozen'] === true });
     for (const pattern of patterns) {
       const patternRows = rows.get(pattern.name) ?? [];
       const path = await writeCsv(config.outDir, pattern.name, pattern.columns, patternRows);

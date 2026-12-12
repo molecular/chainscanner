@@ -3,7 +3,7 @@ import { parseCutoff } from './config.ts';
 import { connect } from './electrum.ts';
 import { patterns as allPatterns } from './patterns/index.ts';
 import { createBlockTimes, createTxSource, emptyStats, scanTransactions } from './scanner.ts';
-import type { ScanStats } from './scanner.ts';
+import type { FrozenWallets, ScanStats, ScannedAddress } from './scanner.ts';
 import { dropClaimed, dropFromCutoff, groupTiers, matchTiers } from './tiers.ts';
 import type { ChainAccess, Config, Pattern, Row } from './types.ts';
 import { loadXpubs } from './xpubs.ts';
@@ -23,7 +23,7 @@ export interface ScanResult {
 /** Scan all wallets from the xpubs file and run every transaction through the patterns. */
 export async function scan(
   config: Config,
-  options: { patterns?: readonly Pattern[]; log?: (message: string) => void } = {},
+  options: { patterns?: readonly Pattern[]; log?: (message: string) => void; refreshFrozen?: boolean } = {},
 ): Promise<ScanResult> {
   const patterns = options.patterns ?? allPatterns;
   const entries = await loadXpubs(config.xpubsFile);
@@ -55,7 +55,14 @@ export async function scan(
       },
       warn: (message) => log(`warning: ${message}`),
     };
-    const scanOptions = { gapLimit: config.gapLimit, concurrency: config.concurrency, cutoff, log };
+    const frozen: FrozenWallets = {
+      async load(key) {
+        const stored = await cache.getWallet(key);
+        return stored === undefined ? undefined : (JSON.parse(stored) as ScannedAddress[]);
+      },
+      store: (key, addresses) => cache.putWallet(key, JSON.stringify(addresses)),
+    };
+    const scanOptions = { gapLimit: config.gapLimit, concurrency: config.concurrency, cutoff, log, frozen, refreshFrozen: options.refreshFrozen };
     for await (const ctx of scanTransactions(entries, electrum, blockTime, source, scanOptions, stats)) {
       await matchTiers(tiers, ctx, chain, rows);
     }

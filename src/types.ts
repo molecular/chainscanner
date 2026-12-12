@@ -29,8 +29,10 @@ export interface XpubEntry {
   walletName: string;
   /** Wallet type, selects the derivation scheme (see derive.ts). */
   type: string;
-  /** Gap limit for this wallet; the one of the config when absent. */
+  /** Gap limit for this wallet, if higher than the one of the config. */
   gapLimit?: number;
+  /** A wallet that is not in use any more: its addresses and their histories are kept from one scan to the next. */
+  frozen?: boolean;
 }
 
 /** An address of one of the scanned wallets. */

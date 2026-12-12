@@ -107,14 +107,23 @@ Use `npm ci`, not `npm install`: it installs exactly the versions in
    bitcoincash:qr...,oldwallet,address
    ```
 
-   An optional fourth column `gap_limit` sets the gap limit for one wallet, e.g. for a
-   wallet that hands out many addresses that are never paid; leave it empty for the
-   `gapLimit` of the config:
+   An optional column `gap_limit` raises the gap limit for one wallet, e.g. for a wallet
+   that hands out many addresses that are never paid. Leave it empty for the `gapLimit`
+   of the config; a value below that one has no effect.
+
+   An optional column `frozen` marks a wallet that is not in use any more (`true`; empty
+   or `false` otherwise). Its addresses and their transaction lists are kept in the cache
+   after one scan and not asked from the server again, which saves most of the time a
+   wallet with many addresses takes. Its transactions are still reported in full. What
+   arrives at a frozen wallet later is not seen until you scan with `--refresh-frozen`,
+   which asks the server about every wallet and keeps the new answers. Do that now and
+   then, and before you rely on the output for a closed period.
 
    ```csv
-   xpub,wallet_name,type,gap_limit
-   xpub6...,mywallet,ec,
-   xpub6...,shop,ec,100
+   xpub,wallet_name,type,gap_limit,frozen
+   xpub6...,mywallet,ec,,
+   xpub6...,shop,ec,100,
+   xpub6...,old,ec,,true
    ```
 
 `config.ts` and `xpubs.csv` in the repository root are ignored by git.

@@ -11,6 +11,8 @@ export function parseXpubsCsv(text: string): XpubEntry[] {
   const col = Object.fromEntries(REQUIRED.map((name) => [name, header.indexOf(name)]));
   // Optional column: the gap limit of a wallet, empty for the default of the config.
   const gapLimitColumn = header.indexOf('gap_limit');
+  // Optional column: true for a wallet that is not in use any more (see the scanner).
+  const frozenColumn = header.indexOf('frozen');
   const missing = REQUIRED.filter((name) => col[name] === -1);
   if (missing.length > 0) {
     throw new Error(`xpubs file is missing column(s): ${missing.join(', ')} (expected ${REQUIRED.join(',')})`);
@@ -33,6 +35,9 @@ export function parseXpubsCsv(text: string): XpubEntry[] {
       if (!/^[1-9]\d*$/.test(gapLimit)) throw new Error(`${where}: gap_limit '${gapLimit}' is not a positive whole number`);
       entry.gapLimit = Number(gapLimit);
     }
+    const frozen = frozenColumn === -1 ? '' : (cells[frozenColumn] ?? '');
+    if (frozen !== '' && frozen !== 'true' && frozen !== 'false') throw new Error(`${where}: frozen '${frozen}' is not true, false or empty`);
+    if (frozen === 'true') entry.frozen = true;
     return entry;
   });
 }

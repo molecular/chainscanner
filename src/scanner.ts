@@ -2,16 +2,38 @@ import { binToHex } from '@bitauth/libauth';
 import type { TransactionBCH } from '@bitauth/libauth';
 import type { Cache } from './cache.ts';
 import { buildContext, decodeTx } from './context.ts';
+import { createHash } from 'node:crypto';
 import { createDeriver } from './derive.ts';
+import type { Deriver } from './derive.ts';
 import type { Electrum } from './electrum.ts';
 import type { Owner, TxContext, XpubEntry } from './types.ts';
 
 /** Headers this far below the tip are treated as final and cached on disk. */
 const HEADER_CACHE_DEPTH = 10;
 
+/** An address of a wallet that the scan looked at, with the transactions the server lists for it. */
+export interface ScannedAddress {
+  chain: number;
+  index: number;
+  address: string;
+  /** Hex. */
+  lockingBytecode: string;
+  history: { txid: string; height: number }[];
+}
+
+/** Where the addresses of frozen wallets are kept between scans. */
+export interface FrozenWallets {
+  load(key: string): Promise<ScannedAddress[] | undefined>;
+  store(key: string, addresses: ScannedAddress[]): Promise<void>;
+}
+
 export interface ScanOptions {
   gapLimit: number;
   concurrency: number;
+  /** Without it, wallets marked frozen are scanned like any other. */
+  frozen?: FrozenWallets;
+  /** Ask the server about frozen wallets too, and keep the new answer. */
+  refreshFrozen?: boolean;
   /** Unix seconds; transactions in blocks from this time on, and unconfirmed ones, are left out. */
   cutoff?: number;
   log?: (message: string) => void;
@@ -167,6 +189,52 @@ export function spendingOrder(contexts: readonly TxContext[]): TxContext[] {
   return result;
 }
 
+/** Names the kept addresses of a frozen wallet: they belong to this key, this wallet type and this gap limit. */
+function frozenKey(entry: XpubEntry, gapLimit: number): string {
+  return createHash('sha256').update(`${entry.type}\n${entry.xpub}\n${gapLimit}`).digest('hex');
+}
+
+/**
+ * The addresses of one derivation chain, up to the gap: the walk ends after a batch of
+ * `gapLimit` addresses that leaves `gapLimit` unused addresses in a row (or at the end
+ * of the chain, if it has one).
+ *
+ * Where a chain is in heavy use, several batches are asked for at once, as many as
+ * `concurrency` allows. They are still looked at one batch after the other, and what
+ * was asked for beyond the end of the walk is dropped, so the result is the same as
+ * when asking batch by batch.
+ */
+async function walkChain(deriver: Deriver, chain: number, gapLimit: number, concurrency: number, electrum: Electrum): Promise<ScannedAddress[]> {
+  const found: ScannedAddress[] = [];
+  const count = deriver.count ?? Infinity;
+  const most = Math.max(1, Math.floor(concurrency / gapLimit));
+  let unused = 0;
+  let batches = 1;
+  for (let start = 0; unused < gapLimit && start < count; ) {
+    const length = Math.min(batches * gapLimit, count - start);
+    const derived = Array.from({ length }, (_, i) => deriver.derive(chain, start + i));
+    const histories = await mapLimit(derived, concurrency, (address) => electrum.history(address.address));
+    let used = 0;
+    for (let offset = 0; offset < length && unused < gapLimit; offset += gapLimit) {
+      used = 0;
+      for (let i = offset; i < Math.min(offset + gapLimit, length); i++) {
+        const history = histories[i]!;
+        found.push({ chain, index: derived[i]!.index, address: derived[i]!.address, lockingBytecode: binToHex(derived[i]!.lockingBytecode), history });
+        if (history.length === 0) {
+          unused++;
+        } else {
+          unused = 0;
+          used++;
+        }
+      }
+    }
+    start += length;
+    // Mostly used addresses in the last batch looked at: more of the same are likely to follow.
+    batches = used * 2 >= gapLimit ? most : 1;
+  }
+  return found;
+}
+
 /**
  * Find every transaction that touches an address of the given xpubs and yield it
  * together with its resolved inputs, in chain order.
@@ -185,40 +253,42 @@ export async function* scanTransactions(
   const seconds = (since: number) => `${((Date.now() - since) / 1000).toFixed(0)} s`;
   const started = Date.now();
 
-  // 1. Walk each derivation chain until the wallet's gap limit of consecutive unused addresses (or to its end, if it has one).
+  // 1. The addresses of every wallet and their histories: from the server, or for a frozen wallet from its last scan.
   for (const entry of entries) {
-    let deriver;
-    try {
-      deriver = createDeriver(entry);
-    } catch (error) {
-      throw new Error(`wallet ${entry.walletName}: ${error instanceof Error ? error.message : error}`);
-    }
-    for (const chain of deriver.chains) {
-      let unused = 0;
-      const count = deriver.count ?? Infinity;
-      const gapLimit = entry.gapLimit ?? options.gapLimit;
-      for (let start = 0; unused < gapLimit && start < count; start += gapLimit) {
-        const batch = Array.from({ length: Math.min(gapLimit, count - start) }, (_, i) => deriver.derive(chain, start + i));
-        const histories = await mapLimit(batch, options.concurrency, (derived) => electrum.history(derived.address));
-        batch.forEach((derived, i) => {
-          const history = histories[i]!;
-          stats.addressesChecked++;
-          owners.set(binToHex(derived.lockingBytecode), {
-            wallet: entry.walletName,
-            chain,
-            index: derived.index,
-            address: derived.address,
-          });
-          if (history.length === 0) {
-            unused++;
-            return;
-          }
-          unused = 0;
-          stats.addressesUsed++;
-          for (const { txid, height } of history) heights.set(txid, height);
-        });
+    // A wallet's own gap limit can only raise the one of the config.
+    const gapLimit = Math.max(entry.gapLimit ?? 0, options.gapLimit);
+    const key = frozenKey(entry, gapLimit);
+    const keep = entry.frozen === true && options.frozen !== undefined;
+    let addresses = keep && !options.refreshFrozen ? await options.frozen!.load(key) : undefined;
+    if (addresses) {
+      log(`${entry.walletName}: frozen, ${addresses.length} addresses from the last scan`);
+    } else {
+      let deriver;
+      try {
+        deriver = createDeriver(entry);
+      } catch (error) {
+        throw new Error(`wallet ${entry.walletName}: ${error instanceof Error ? error.message : error}`);
       }
-      log(`${entry.walletName} chain ${chain}: scanned`);
+      addresses = [];
+      for (const chain of deriver.chains) {
+        addresses.push(...(await walkChain(deriver, chain, gapLimit, options.concurrency, electrum)));
+        log(`${entry.walletName} chain ${chain}: scanned`);
+      }
+      if (keep) {
+        // An unconfirmed transaction has no height yet; kept like that, it would never get one.
+        if (addresses.some((address) => address.history.some(({ height }) => height <= 0))) {
+          log(`${entry.walletName}: frozen, but it has an unconfirmed transaction; not kept this time`);
+        } else {
+          await options.frozen!.store(key, addresses);
+        }
+      }
+    }
+    for (const address of addresses) {
+      stats.addressesChecked++;
+      owners.set(address.lockingBytecode, { wallet: entry.walletName, chain: address.chain, index: address.index, address: address.address });
+      if (address.history.length === 0) continue;
+      stats.addressesUsed++;
+      for (const { txid, height } of address.history) heights.set(txid, height);
     }
   }
   // 2. Put them in chain order and leave out what is past the cutoff.

@@ -11,11 +11,13 @@ export class Cache {
   private readonly txDir: string;
   private readonly headerDir: string;
   private readonly memoDir: string;
+  private readonly walletDir: string;
 
   private constructor(dir: string) {
     this.txDir = join(dir, 'tx');
     this.headerDir = join(dir, 'headers');
     this.memoDir = join(dir, 'memo');
+    this.walletDir = join(dir, 'wallets');
   }
 
   static async open(dir: string): Promise<Cache> {
@@ -23,6 +25,7 @@ export class Cache {
     await mkdir(cache.txDir, { recursive: true });
     await mkdir(cache.headerDir, { recursive: true });
     await mkdir(cache.memoDir, { recursive: true });
+    await mkdir(cache.walletDir, { recursive: true });
     return cache;
   }
 
@@ -50,6 +53,15 @@ export class Cache {
 
   putMemo(key: string, json: string): Promise<void> {
     return write(join(this.memoDir, `${memoFile(key)}.json`), json);
+  }
+
+  /** The addresses and histories of a frozen wallet as JSON text. Unlike a memo it is replaced on a refresh. */
+  getWallet(key: string): Promise<string | undefined> {
+    return read(join(this.walletDir, `${memoFile(key)}.json`));
+  }
+
+  putWallet(key: string, json: string): Promise<void> {
+    return write(join(this.walletDir, `${memoFile(key)}.json`), json);
   }
 
   getHeader(height: number): Promise<string | undefined> {
