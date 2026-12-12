@@ -50,6 +50,8 @@ export function shuffledAmount(ctx: TxContext): bigint | null {
  */
 export const cashShuffle: Pattern = {
   name: 'cashshuffle',
+  // Recognised by shape alone: patterns that recognise a contract come first.
+  tier: 1,
   columns: ['txid', 'height', 'timestamp', 'wallet_name', 'players', 'shuffled_bch', 'wallet_inputs', 'wallet_outputs', 'bch_in', 'bch_out', 'bch_delta', 'tx_fee_bch'],
   match(ctx) {
     const spent = ctx.inputs.flatMap((input) => (input.prevout?.owner ? [input.prevout] : []));

@@ -34,6 +34,8 @@ export function isAssuranceContract(ctx: TxContext): boolean {
  */
 export const flipstarter: Pattern = {
   name: 'flipstarter',
+  // Recognised by shape alone: patterns that recognise a contract come first.
+  tier: 1,
   columns: ['txid', 'height', 'timestamp', 'wallet_name', 'pledges', 'raised_bch', 'wallet_pledges', 'pledged_bch', 'bch_delta', 'tx_fee_bch'],
   match(ctx) {
     const spent = ctx.inputs.flatMap((input) => (input.prevout?.owner ? [input.prevout] : []));

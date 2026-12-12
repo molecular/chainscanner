@@ -109,7 +109,7 @@ const inOrder = (columns: readonly string[], row: Row): Row => Object.fromEntrie
  */
 export const bchTransfers: Pattern = {
   name: 'bch-transfers',
-  tier: 1,
+  tier: 2,
   columns: ['txid', 'height', 'timestamp', 'wallet_name', 'direction', 'bch_delta', 'tx_fee_bch', 'internal', 'counterparty_addresses'],
   match(ctx) {
     return plainTransfer(ctx)
@@ -132,7 +132,7 @@ export const bchTransfers: Pattern = {
  */
 export const tokenTransfers: Pattern = {
   name: 'token-transfers',
-  tier: 1,
+  tier: 2,
   columns: [
     'txid',
     'height',
@@ -192,7 +192,7 @@ function bcmrUri(ctx: TxContext): string | null {
  */
 export const tokenGenesis: Pattern = {
   name: 'token-genesis',
-  tier: 1,
+  tier: 2,
   columns: [
     'txid',
     'height',
@@ -237,7 +237,7 @@ export const tokenGenesis: Pattern = {
  */
 export const unaccounted: Pattern = {
   name: 'unaccounted',
-  tier: 2,
+  tier: 3,
   onlyUnclaimed: true,
   columns: ['txid', 'height', 'timestamp', 'wallet_name', 'bch_delta', 'tx_fee_bch', 'token_categories', 'reason'],
   match(ctx) {

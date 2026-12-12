@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { binToHex, hexToBin } from '@bitauth/libauth';
 import type { Output, TransactionBCH } from '@bitauth/libauth';
 import { buildContext } from '../src/context.ts';
-import { bchTransfers, flipstarter, unaccounted } from '../src/patterns/index.ts';
+import { anyHedge, bchTransfers, cashShuffle, flipstarter, unaccounted } from '../src/patterns/index.ts';
 import { dropClaimed, groupTiers, matchTiers } from '../src/tiers.ts';
 import type { ChainAccess, Owner, Row } from '../src/types.ts';
 
@@ -74,4 +74,12 @@ test('a Flipstarter payout is not also reported as transfer or unaccounted', asy
   await matchTiers(groupTiers(patterns), context(pledges, [out(10000000n, 'b1')]), chain, rows);
   dropClaimed(patterns, rows);
   assert.deepEqual([...rows].map(([name, list]) => [name, list.length]), [['flipstarter', 1], ['bch-transfers', 0], ['unaccounted', 0]]);
+});
+
+test('patterns that go by shape alone come after those that recognise a contract', () => {
+  // E.g. an AnyHedge funding transaction is signed like a Flipstarter payout; AnyHedge has to win.
+  assert.ok((anyHedge.tier ?? 0) < (flipstarter.tier ?? 0));
+  assert.ok((anyHedge.tier ?? 0) < (cashShuffle.tier ?? 0));
+  assert.ok((flipstarter.tier ?? 0) < (bchTransfers.tier ?? 0));
+  assert.ok((cashShuffle.tier ?? 0) < (bchTransfers.tier ?? 0));
 });

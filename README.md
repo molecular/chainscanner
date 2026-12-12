@@ -308,7 +308,9 @@ for another moment give a time with an offset, e.g. `2026-01-01T00:00:00+01:00`.
 - `flipstarter.csv`: the payout transaction of a campaign that reached its goal. It is
   recognised by how its inputs are signed: every one commits to the outputs but leaves
   the other inputs open ("anyone can pay"), which is how Flipstarter pledges are made.
-  Other assurance contracts built the same way are listed here too. `pledges` is the
+  Other assurance contracts built the same way are listed here too; a transaction that
+  one of the contract patterns above recognises (AnyHedge funding is signed like this)
+  is left to that pattern. `pledges` is the
   number of coins in the transaction, `raised_bch` what the recipients got,
   `wallet_pledges` / `pledged_bch` the coins of scanned wallets among them. Only
   campaigns a scanned wallet pledged to are listed, not ones it only received from, and

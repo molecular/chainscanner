@@ -114,8 +114,9 @@ export interface Pattern {
   name: string;
   /**
    * Patterns of a tier only see transactions for which no pattern of a lower tier
-   * returned a row. 0 (the default): specific patterns. 1: generic ones such as plain
-   * transfers. 2: the list of what is left.
+   * returned a row. 0 (the default): patterns that recognise a contract or a marker.
+   * 1: patterns that go by the shape of a transaction alone. 2: generic ones such as
+   * plain transfers. 3: the list of what is left.
    */
   tier?: number;
   /**
