@@ -24,6 +24,8 @@ Patterns so far:
 | `fundme.csv` | FundMe.cash pledge made or refunded |
 | `bchguru.csv` | BCH Guru event prediction: offer made, refunded, matched, paid out |
 | `cashfusion.csv` | CashFusion transaction a scanned wallet took part in |
+| `cashshuffle.csv` | CashShuffle transaction a scanned wallet took part in |
+| `flipstarter.csv` | Flipstarter campaign payout a scanned wallet pledged to |
 | `nft-mints.csv` | NFT bought from a collection's minting contract |
 | `bch-transfers.csv` | wallet whose BCH balance changed in a plain transfer |
 | `token-transfers.csv` | wallet and token in a plain CashToken transfer |
@@ -45,6 +47,19 @@ information and account for nothing.
 
 The CSV files say what happened on chain. They contain no prices and no tax treatment;
 that is the job of the accounting software that reads them.
+
+## Caveats
+
+- **Check the output yourself.** The patterns are written from what the contracts and
+  wallets were seen to do on chain, and they have only been tried on a few wallets. A
+  pattern can miss a transaction, read an amount wrong or take one thing for another.
+  Compare the CSV files with what your wallets show before you rely on them, for taxes
+  or anything else. There is no warranty (see [LICENSE](LICENSE)).
+- **The CSV files are still changing.** Files, columns and their meaning can change from
+  one version to the next without notice, and new patterns move transactions out of
+  `bch-transfers.csv`, `token-transfers.csv` and `unaccounted.csv` into files of their
+  own. If you read the files with your own software, pin a commit and read the changes
+  before you update.
 
 ## Privacy
 
@@ -282,6 +297,23 @@ for another moment give a time with an offset, e.g. `2026-01-01T00:00:00+01:00`.
   went to scanned wallets, `burned_token_amount` what was destroyed, and
   `supply_token_amount` what the contract holds afterwards.
 
+- `cashshuffle.csv`: a CashShuffle transaction carries no marker, it is recognised by its
+  shape: at least three players with one coin each, all at plain addresses; every player
+  gets the same amount back, the smallest coin minus 270 satoshis of fee, and the rest of
+  their coin as change (missing where it would be too small). `players` is the number of
+  coins, `shuffled_bch` the amount each got back. `wallet_inputs` / `bch_in` and
+  `wallet_outputs` / `bch_out` are the scanned wallets' coins going in and coming back,
+  `bch_delta` the difference: their share of the fee.
+
+- `flipstarter.csv`: the payout transaction of a campaign that reached its goal. It is
+  recognised by how its inputs are signed: every one commits to the outputs but leaves
+  the other inputs open ("anyone can pay"), which is how Flipstarter pledges are made.
+  Other assurance contracts built the same way are listed here too. `pledges` is the
+  number of coins in the transaction, `raised_bch` what the recipients got,
+  `wallet_pledges` / `pledged_bch` the coins of scanned wallets among them. Only
+  campaigns a scanned wallet pledged to are listed, not ones it only received from, and
+  a pledge that was never collected leaves no trace on chain.
+
 - `block-order.csv`: all transactions of a block have the block's timestamp, so the
   timestamp does not say which came first, e.g. a withdrawal and the transaction that
   spends what it paid out. Where one wallet transaction spends an output of another in
@@ -317,6 +349,33 @@ with `observer: true` sees every transaction and its rows account for nothing. W
 
 Questions, problems and wishes for new patterns: Telegram group
 [t.me/chainscanner_bch](https://t.me/chainscanner_bch).
+
+## Feedback
+
+Reports of anything the scanner gets wrong are very welcome, they are how the patterns
+get better:
+
+- a [GitHub issue](https://github.com/molecular/chainscanner/issues) for a wrong or
+  missing row, a transaction that ends up in `unaccounted.csv` and should not, or a
+  crash. The txid and what you expected are usually enough.
+- the Telegram group above for questions and for anything you would rather not post in
+  public.
+
+A txid is public, but posting it links it to you. Leave out your xpubs, addresses and CSV
+files; if a case cannot be shown without them, ask in the Telegram group first.
+
+## Contributing
+
+Pull requests are welcome, for new patterns in particular. See [Development](#development)
+for how a pattern is added. Two things to keep in mind:
+
+- tests use made-up transactions, or transactions of the contract's own public history;
+  no data of real wallets goes into the repository
+- a pattern should recognise its transactions strictly (by the contract's bytecode, a
+  marker, or an exact shape) and leave everything else alone: a transaction that is
+  listed as unaccounted is better than one that is accounted for wrongly
+
+For anything larger than a pattern, open an issue first so we can agree on the direction.
 
 ## License
 
