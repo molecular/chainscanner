@@ -18,6 +18,7 @@ import { swaps } from './swaps.ts';
 import { tapSwap } from './tapswap.ts';
 import { tokenIssuance } from './token-issuance.ts';
 import { bchTransfers, tokenGenesis, tokenTransfers, unaccounted } from './transfers.ts';
+import { walletHistory } from './wallet-history.ts';
 
 /** Exchanges whose pools share the Cauldron contract structure; they are one pattern. */
 const dexes = [cauldron, guanaco];
@@ -27,7 +28,7 @@ export const poolWithdrawalsPattern = poolWithdrawals(dexes);
 export const poolSwaps = swaps(dexes);
 
 /** Every transaction is run through each of these. */
-export { anyHedge, bchGuru, bchTransfers, blockOrder, cashFusion, fundMe, moriaLoans, moriaRedemptions, nftMints, paryonLoanChanges, paryonLoanCreations, paryonRedemptions, paryonStaking, tapSwap, tokenGenesis, tokenIssuance, tokenTransfers, unaccounted };
+export { anyHedge, bchGuru, bchTransfers, blockOrder, cashFusion, fundMe, moriaLoans, moriaRedemptions, nftMints, paryonLoanChanges, paryonLoanCreations, paryonRedemptions, paryonStaking, tapSwap, tokenGenesis, tokenIssuance, tokenTransfers, unaccounted, walletHistory };
 
 export const patterns: readonly Pattern[] = [
   poolCreationsPattern,
@@ -51,4 +52,5 @@ export const patterns: readonly Pattern[] = [
   tokenGenesis,
   unaccounted,
   blockOrder,
+  walletHistory,
 ];

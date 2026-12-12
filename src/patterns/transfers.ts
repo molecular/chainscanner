@@ -2,39 +2,7 @@ import { binToHex, decodeAuthenticationInstructions } from '@bitauth/libauth';
 import { cashAddress } from '../derive.ts';
 import { cauldron, guanaco, parsePoolSpend } from '../protocols/pools.ts';
 import type { Pattern, Row, TxContext, TxOutput } from '../types.ts';
-import { bch, isoTime } from './util.ts';
-
-/** What one wallet gained or lost in a transaction. */
-interface WalletChange {
-  wallet: string;
-  /** True if the wallet owns an input, i.e. helped pay for the transaction. */
-  funded: boolean;
-  satoshis: bigint;
-  /** By token category (hex): fungible amount and number of NFTs. */
-  tokens: Map<string, { amount: bigint; nfts: number }>;
-}
-
-function walletChanges(ctx: TxContext): WalletChange[] {
-  const changes = new Map<string, WalletChange>();
-  const apply = (output: TxOutput | undefined, sign: 1 | -1) => {
-    if (!output?.owner) return;
-    const name = output.owner.wallet;
-    const change = changes.get(name) ?? { wallet: name, funded: false, satoshis: 0n, tokens: new Map() };
-    changes.set(name, change);
-    if (sign === -1) change.funded = true;
-    change.satoshis += BigInt(sign) * output.valueSatoshis;
-    if (output.token) {
-      const category = binToHex(output.token.category);
-      const token = change.tokens.get(category) ?? { amount: 0n, nfts: 0 };
-      token.amount += BigInt(sign) * output.token.amount;
-      if (output.token.nft) token.nfts += sign;
-      change.tokens.set(category, token);
-    }
-  };
-  for (const input of ctx.inputs) apply(input.prevout, -1);
-  for (const output of ctx.outputs) apply(output, 1);
-  return [...changes.values()].sort((a, b) => a.wallet.localeCompare(b.wallet));
-}
+import { bch, isoTime, walletChanges, type WalletChange } from './util.ts';
 
 /**
  * Token categories created by the transaction. A category is the txid of an output

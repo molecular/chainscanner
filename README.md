@@ -31,6 +31,7 @@ Patterns so far:
 | `token-issuance.csv` | tokens issued from, or removed from, a reserved supply by its owner |
 | `unaccounted.csv` | transaction that none of the above accounts for |
 | `block-order.csv` | transaction that comes after another wallet transaction of the same block |
+| `wallet-history.csv` | transaction and wallet: every confirmed transaction of every scanned wallet |
 
 Exchanges whose contracts have the same structure share a pattern and a CSV file; the
 `dex` column tells them apart.
@@ -39,8 +40,8 @@ Every transaction of the scanned wallets ends up in at least one file. The speci
 patterns come first. A transaction none of them recognises is reported as a plain
 transfer if it is one: either paid for entirely by scanned wallets, with no existing
 tokens created or destroyed, or not paid for by them at all. Everything else is listed in
-`unaccounted.csv` with the reason. `block-order.csv` is side information and accounts
-for nothing.
+`unaccounted.csv` with the reason. `block-order.csv` and `wallet-history.csv` are side
+information and account for nothing.
 
 The CSV files say what happened on chain. They contain no prices and no tax treatment;
 that is the job of the accounting software that reads them.
@@ -277,6 +278,14 @@ for another moment give a time with an offset, e.g. `2026-01-01T00:00:00+01:00`.
   10 seconds per step, or fewer where the next block with wallet transactions follows
   so soon that the offsets would reach it. Transactions of the same block that do not
   build on each other keep the block time.
+
+- `wallet-history.csv`: what a wallet's own transaction list shows, for every scanned
+  wallet: one row per confirmed transaction and wallet, also when the wallet's BCH
+  balance did not change (`bch_delta` 0, e.g. a token transfer paid for by someone
+  else). `bch_delta` is the wallet's own BCH balance change; a payment includes the
+  fee. A transaction between two scanned wallets has a row for each. Unlike in the
+  other files, `tx_fee_bch` is only set on the row of a wallet that owns every input,
+  i.e. paid the fee alone, and is empty otherwise. Tokens are not listed here.
 
 ## Development
 
