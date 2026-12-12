@@ -11,6 +11,7 @@ import type { ChainAccess, Owner, Row } from '../src/types.ts';
 const script = (byte: string) => `76a914${byte.repeat(20)}88ac`;
 const owners = new Map<string, Owner>([
   [script('a1'), { wallet: 'alice', chain: 0, index: 0, address: 'a' }],
+  [script('a2'), { wallet: 'alice', chain: 1, index: 3, address: 'a-change' }],
   [script('b1'), { wallet: 'bob', chain: 0, index: 0, address: 'b' }],
 ]);
 const ALICE = 'a1';
@@ -113,4 +114,16 @@ test('wallet-history: its rows account for nothing', async () => {
   await matchTiers(groupTiers(few), context([[ALICE, 10000n]], [pays(STRANGER, 9800n)]), chain, left);
   dropClaimed(few, left);
   assert.equal(left.get('unaccounted')!.length, 1);
+});
+
+test('wallet-history: the own addresses of the wallet that are paid to, each once, in output order', async () => {
+  const ctx = context([[STRANGER, 10000n]], [pays('a2', 1000n), pays(STRANGER, 2000n), pays(ALICE, 3000n), pays('a2', 3800n)]);
+  const [row] = await walletHistory.match(ctx, chain);
+  assert.equal(row!.received_at, 'a-change a');
+});
+
+test('wallet-history: a wallet that only spends has no receiving address', async () => {
+  const ctx = context([[ALICE, 10000n]], [pays(STRANGER, 9800n)]);
+  const [row] = await walletHistory.match(ctx, chain);
+  assert.equal(row!.received_at, '');
 });

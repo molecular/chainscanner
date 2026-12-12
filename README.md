@@ -34,6 +34,7 @@ Patterns so far:
 | `unaccounted.csv` | transaction that none of the above accounts for |
 | `block-order.csv` | transaction that comes after another wallet transaction of the same block |
 | `wallet-history.csv` | transaction and wallet: every confirmed transaction of every scanned wallet |
+| `wallet-addresses.csv` | address of a scanned wallet that was used, in its three forms |
 
 Exchanges whose contracts have the same structure share a pattern and a CSV file; the
 `dex` column tells them apart.
@@ -42,8 +43,8 @@ Every transaction of the scanned wallets ends up in at least one file. The speci
 patterns come first. A transaction none of them recognises is reported as a plain
 transfer if it is one: either paid for entirely by scanned wallets, with no existing
 tokens created or destroyed, or not paid for by them at all. Everything else is listed in
-`unaccounted.csv` with the reason. `block-order.csv` and `wallet-history.csv` are side
-information and account for nothing.
+`unaccounted.csv` with the reason. `block-order.csv`, `wallet-history.csv` and
+`wallet-addresses.csv` are side information and account for nothing.
 
 The CSV files say what happened on chain. They contain no prices and no tax treatment;
 that is the job of the accounting software that reads them.
@@ -358,8 +359,16 @@ for another moment give a time with an offset, e.g. `2026-01-01T00:00:00+01:00`.
   and paid it alone. For a transaction with inputs of several owners the chain does not
   say who paid; that depends on the protocol (in a CashFusion each player's loss is its
   share, in a swap the wallet pays everything, a crowdfunding pledge pays nothing). The
-  wallet's share is never more than what it lost (`-bch_delta`). Tokens are not listed
-  here.
+  wallet's share is never more than what it lost (`-bch_delta`). `received_at` lists
+  the wallet's addresses the transaction pays to, in output order, separated by a
+  space. Tokens are not listed here.
+
+- `wallet-addresses.csv`: every address of the scanned wallets that a confirmed
+  transaction pays to or spends from, one row each: the wallet, `chain` (0 receiving,
+  1 change) and `index` of the address in it, the `address` as CashAddress, as
+  `token_address` (the token-aware CashAddress, starting with `z`) and as
+  `legacy_address` (base58, the form from before CashAddress). Wallet software often
+  stores labels and notes under the legacy form; this file translates.
 
 ## Development
 

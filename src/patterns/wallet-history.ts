@@ -10,13 +10,15 @@ import { bch, isoTime, walletChanges } from './util.ts';
  * and paid it alone. Who paid the fee of a transaction with inputs of several owners
  * depends on the protocol; the wallet's share is never more than what it lost
  * (`-bch_delta`).
+ * `received_at` lists the wallet's addresses the transaction pays to, in output order,
+ * separated by a space.
  *
  * Side information like block-order: the rows account for nothing.
  */
 export const walletHistory: Pattern = {
   name: 'wallet-history',
   observer: true,
-  columns: ['txid', 'height', 'timestamp', 'wallet_name', 'bch_delta', 'tx_fee_bch', 'owns_all_inputs'],
+  columns: ['txid', 'height', 'timestamp', 'wallet_name', 'bch_delta', 'tx_fee_bch', 'owns_all_inputs', 'received_at'],
   match(ctx) {
     if (ctx.height === null || ctx.timestamp === null) return [];
     return walletChanges(ctx).map((change) => {
@@ -29,6 +31,7 @@ export const walletHistory: Pattern = {
         bch_delta: bch(change.satoshis),
         tx_fee_bch: ctx.fee === null || ctx.inputs.length === 0 ? null : bch(ctx.fee),
         owns_all_inputs: ownsAll ? 'true' : 'false',
+        received_at: [...new Set(ctx.outputs.flatMap((output) => (output.owner?.wallet === change.wallet ? [output.owner.address] : [])))].join(' '),
       };
     });
   },
